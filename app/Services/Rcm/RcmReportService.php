@@ -3,6 +3,7 @@
 namespace App\Services\Rcm;
 
 use App\Services\ThaiPdfService;
+use App\Support\HospitalLogo;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -369,12 +370,12 @@ class RcmReportService
                 table.data-table th { background: #047857; color: #ffffff; font-weight: bold; text-align: center; }
             </style>
         </head>
-        <body>
-            <div class="header">
-                <h1>โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)</h1>
-                <h2>รายงานเปรียบเทียบวงจรการเงินและการกระทบยอด STM (RCM Financial Summary)</h2>
-                <p>ช่วงเวลา: ' . $dateLabel . ' | ข้อมูลออกรายงาน ณ วันที่: ' . $printDate . '</p>
-            </div>
+        <body>' . $this->buildPdfHeaderHtml(
+                'รายงานเปรียบเทียบวงจรการเงินและการกระทบยอด STM (RCM Financial Summary)',
+                'ช่วงเวลา: ' . $dateLabel . ' | ข้อมูลออกรายงาน ณ วันที่: ' . $printDate,
+                'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+                '#047857'
+            ) . '
 
             <table class="grid-kpi">
                 <tr>
@@ -672,11 +673,12 @@ class RcmReportService
                 .sub-th { background-color: #f8fafc; color: #334155; font-weight: bold; }
             </style>
         </head>
-        <body>
-            <div class="header">
-                <h2>รายงานเปรียบเทียบข้อมูลรายเดือน 3 ฝ่าย (HOSxP vs REP vs STM)</h2>
-                <p>โรงพยาบาลค่ายสุรสิงหนาท | ปีงบประมาณ: ' . $by . ' | กองทุน: ' . $scheme . ' | กลุ่มบริการ: ' . $scopeLabel . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s') . '</p>
-            </div>
+        <body>' . $this->buildPdfHeaderHtml(
+                'รายงานเปรียบเทียบข้อมูลรายเดือน 3 ฝ่าย (HOSxP vs REP vs STM)',
+                'โรงพยาบาลค่ายสุรสิงหนาท | ปีงบประมาณ: ' . $by . ' | กองทุน: ' . $scheme . ' | กลุ่มบริการ: ' . $scopeLabel . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s'),
+                'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+                '#047857'
+            ) . '
             <table>
                 <thead>
                     <tr>
@@ -752,11 +754,12 @@ class RcmReportService
                 th { background-color: #047857; color: #ffffff; font-weight: bold; text-align: center; }
             </style>
         </head>
-        <body>
-            <div class="header">
-                <h2>' . htmlspecialchars($title) . '</h2>
-                <p>โรงพยาบาลค่ายสุรสิงหนาท | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s') . '</p>
-            </div>
+        <body>' . $this->buildPdfHeaderHtml(
+                $title,
+                'โรงพยาบาลค่ายสุรสิงหนาท | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s'),
+                'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+                '#047857'
+            ) . '
             <table>
                 <thead>
                     <tr>';
@@ -1019,11 +1022,12 @@ class RcmReportService
                 .sub-th-summary { background-color: #475569; color: #ffffff; }
             </style>
         </head>
-        <body>
-            <div class="header">
-                <h2>รายงานเปรียบเทียบข้อมูลไตเทียม 3 ฝ่าย (HOSxP 021 vs e-Claim REP vs สปสช. SMT เงินโอนจริง)</h2>
-                <p>โรงพยาบาลค่ายสุรสิงหนาท | ปีงบประมาณ: ' . $by . ' | สิทธิ: ' . $scheme . ' | ประเภท: ' . $typeLabel . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s') . '</p>
-            </div>
+        <body>' . $this->buildPdfHeaderHtml(
+                'รายงานเปรียบเทียบข้อมูลไตเทียม 3 ฝ่าย (HOSxP 021 vs e-Claim REP vs สปสช. SMT เงินโอนจริง)',
+                'โรงพยาบาลค่ายสุรสิงหนาท | ปีงบประมาณ: ' . $by . ' | สิทธิ: ' . $scheme . ' | ประเภท: ' . $typeLabel . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s'),
+                'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+                '#0f766e'
+            ) . '
             <table>
                 <thead>
                     <tr>
@@ -1296,11 +1300,12 @@ class RcmReportService
                 .sub-th-summary { background-color: #475569; color: #ffffff; }
             </style>
         </head>
-        <body>
-            <div class="header">
-                <h2>รายงานเปรียบเทียบข้อมูลสิทธิบัตรทอง (UC) 3 ฝ่าย (HOSxP vs e-Claim REP vs e-Claim Statement STM)</h2>
-                <p>โรงพยาบาลค่ายสุรสิงหนาท | ช่วงเวลา: ' . $periodLabel . ' | สิทธิย่อย: ' . $subScheme . ' | แผนก: ' . $claimType . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s') . '</p>
-            </div>
+        <body>' . $this->buildPdfHeaderHtml(
+                'รายงานเปรียบเทียบข้อมูลสิทธิบัตรทอง (UC) 3 ฝ่าย (HOSxP vs e-Claim REP vs e-Claim Statement STM)',
+                'โรงพยาบาลค่ายสุรสิงหนาท | ช่วงเวลา: ' . $periodLabel . ' | สิทธิย่อย: ' . $subScheme . ' | แผนก: ' . $claimType . ' | พิมพ์เมื่อ: ' . date('d/m/Y H:i:s'),
+                'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+                '#047857'
+            ) . '
             <table>
                 <thead>
                     <tr>
@@ -1337,5 +1342,27 @@ class RcmReportService
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="' . $filename . '.pdf"; filename*=UTF-8\'\'' . rawurlencode($filename . '.pdf'),
         ]);
+    }
+
+    /**
+     * Build a consistent Dompdf-safe header with the primary hospital logo.
+     */
+    private function buildPdfHeaderHtml(string $title, string $meta, string $org = 'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)', string $accentColor = '#047857'): string
+    {
+        $logoUri = HospitalLogo::dataUri();
+        $logoCell = $logoUri
+            ? '<td style="width:52px; vertical-align:middle; padding:0 10px 6px 0;"><img src="' . $logoUri . '" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:42px; height:42px; object-fit:contain; display:block;"></td>'
+            : '';
+
+        return '<table style="width:100%; border-collapse:collapse; margin-bottom:10px; border-bottom:2px solid ' . $accentColor . ';">
+            <tr>
+                ' . $logoCell . '
+                <td style="vertical-align:middle; padding:0 0 6px 0; text-align:left;">
+                    <div style="font-size:10px; font-weight:bold; color:#475569; line-height:1.15;">' . htmlspecialchars($org) . '</div>
+                    <h2 style="margin:2px 0 0; font-size:15px; color:' . $accentColor . '; font-weight:bold; line-height:1.25;">' . htmlspecialchars($title) . '</h2>
+                    <p style="margin:2px 0 0; font-size:9.5px; color:#64748b;">' . htmlspecialchars($meta) . '</p>
+                </td>
+            </tr>
+        </table>';
     }
 }

@@ -76,7 +76,13 @@
 
     <table class="topbar">
         <tr>
-            <td style="width:40px;"><div class="brand-mark">ENV</div></td>
+            <td style="width:40px;">
+                @if (!empty($hospitalLogoUri))
+                    <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:36px; height:36px; object-fit:contain; display:block; border:1px solid #cbd5e1; border-radius:4px; padding:1px; background:#fff;">
+                @else
+                    <div class="brand-mark">ENV</div>
+                @endif
+            </td>
             <td class="brand-text">
                 <p class="org">{{ $hospitalName }}</p>
                 <p class="unit">ศูนย์พัฒนาคุณภาพ · สิ่งแวดล้อมและความปลอดภัย (ENV)</p>

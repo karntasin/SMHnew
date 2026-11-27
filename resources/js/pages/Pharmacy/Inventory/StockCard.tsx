@@ -7,23 +7,31 @@ import { Button } from '@/components/ui/button';
 import { ThaiDatePicker } from '@/components/ui/thai-date-picker';
 import QRCode from 'qrcode';
 import {
+    AlertTriangle,
     ArrowDownLeft,
     ArrowUpRight,
     Boxes,
+    CheckCircle2,
+    ClipboardList,
     FileText,
     Flame,
     History,
+    Pencil,
     Printer,
     QrCode,
     Search,
     ShieldAlert,
     Snowflake,
+    Trash2,
+    Undo2,
+    X,
 } from 'lucide-react';
 import { warehouseActive, warehouseHome, wh } from '@/pages/Pharmacy/inventoryCatalog';
 
 type MovementRow = {
     id: number;
     date: string;
+    raw_date?: string;
     type: string;
     type_label: string;
     document_no: string;
@@ -31,11 +39,29 @@ type MovementRow = {
     expires_at?: string | null;
     in_qty: number;
     out_qty: number;
+    raw_qty?: number;
     balance: number;
     unit: string;
     package_info?: string | null;
     user_name: string;
     note?: string | null;
+};
+
+type AuditLogRow = {
+    id: number;
+    movement_id: number;
+    action: 'update' | 'delete' | 'restore' | string;
+    old_values: Record<string, any>;
+    new_values?: Record<string, any> | null;
+    stock_synced: boolean;
+    stock_delta: number;
+    reason?: string | null;
+    location_name?: string | null;
+    user_name: string;
+    created_at?: string | null;
+    restored_at?: string | null;
+    restored_by_name?: string | null;
+    restored_from_log_id?: number | null;
 };
 
 type CardData = {
@@ -69,6 +95,7 @@ type CardData = {
     ending_balance: number;
     current_stock: number;
     movements: MovementRow[];
+    audit_logs?: AuditLogRow[];
 };
 
 export default function StockCard({
@@ -87,6 +114,114 @@ export default function StockCard({
     const [startDate, setStartDate] = useState(filters.start_date || '');
     const [endDate, setEndDate] = useState(filters.end_date || '');
     const [isBinCardView, setIsBinCardView] = useState(false);
+
+    // Edit / Delete / Audit Log states
+    const [editingRow, setEditingRow] = useState<MovementRow | null>(null);
+    const [editMovedAt, setEditMovedAt] = useState('');
+    const [editQty, setEditQty] = useState('');
+    const [editNote, setEditNote] = useState('');
+    const [editReason, setEditReason] = useState('');
+    const [editSyncStock, setEditSyncStock] = useState(true);
+    const [editError, setEditError] = useState<string | null>(null);
+    const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+
+    const [deletingRow, setDeletingRow] = useState<MovementRow | null>(null);
+    const [deleteReason, setDeleteReason] = useState('');
+    const [deleteSyncStock, setDeleteSyncStock] = useState(true);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
+    const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
+
+    const [showLogsModal, setShowLogsModal] = useState(false);
+    const [restoringLogId, setRestoringLogId] = useState<number | null>(null);
+    const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+    const openEditModal = (m: MovementRow) => {
+        setEditingRow(m);
+        setEditMovedAt(m.raw_date || m.date.replace(' ', 'T'));
+        setEditQty(String(m.raw_qty ?? (m.in_qty > 0 ? m.in_qty : m.out_qty)));
+        setEditNote(m.note || '');
+        setEditReason('');
+        setEditSyncStock(true);
+        setEditError(null);
+    };
+
+    const handleSubmitEdit = (e: FormEvent) => {
+        e.preventDefault();
+        if (!editingRow) return;
+        setIsSubmittingEdit(true);
+        setEditError(null);
+        router.patch(
+            wh('stock-card.movements.update', { movement: editingRow.id }),
+            {
+                moved_at: editMovedAt,
+                qty: Number(editQty),
+                note: editNote,
+                reason: editReason,
+                sync_stock: editSyncStock,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setEditingRow(null);
+                    setActionBanner({ type: 'success', text: 'แก้ไขข้อมูลบัตรคุมยาและบันทึก Log เรียบร้อยแล้ว' });
+                },
+                onError: (errors) => {
+                    setEditError(errors.stock || errors.qty || errors.moved_at || errors.reason || 'ไม่สามารถแก้ไขข้อมูลได้');
+                },
+                onFinish: () => setIsSubmittingEdit(false),
+            },
+        );
+    };
+
+    const openDeleteModal = (m: MovementRow) => {
+        setDeletingRow(m);
+        setDeleteReason('');
+        setDeleteSyncStock(true);
+        setDeleteError(null);
+    };
+
+    const handleSubmitDelete = (e: FormEvent) => {
+        e.preventDefault();
+        if (!deletingRow) return;
+        setIsSubmittingDelete(true);
+        setDeleteError(null);
+        router.delete(
+            wh('stock-card.movements.destroy', { movement: deletingRow.id }),
+            {
+                data: {
+                    reason: deleteReason,
+                    sync_stock: deleteSyncStock,
+                },
+                preserveScroll: true,
+                onSuccess: () => {
+                    setDeletingRow(null);
+                    setActionBanner({ type: 'success', text: 'ลบรายการในบัตรคุมยาและบันทึก Log เรียบร้อยแล้ว' });
+                },
+                onError: (errors) => {
+                    setDeleteError(errors.stock || errors.reason || 'ไม่สามารถลบรายการได้');
+                },
+                onFinish: () => setIsSubmittingDelete(false),
+            },
+        );
+    };
+
+    const handleRestoreLog = (logId: number) => {
+        setRestoringLogId(logId);
+        router.post(
+            wh('stock-card.logs.restore', { log: logId }),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setActionBanner({ type: 'success', text: 'กู้คืนข้อมูลบัตรคุมยาและยอดสต็อกเรียบร้อยแล้ว' });
+                },
+                onError: (errors) => {
+                    setActionBanner({ type: 'error', text: errors.stock || 'ไม่สามารถกู้คืนข้อมูลได้' });
+                },
+                onFinish: () => setRestoringLogId(null),
+            },
+        );
+    };
 
     const qrCanvasRef = useRef<HTMLCanvasElement>(null);
     const binQrCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -492,12 +627,49 @@ export default function StockCard({
                         </div>
 
                         {/* Movement Ledger Table */}
+                        {actionBanner && (
+                            <div
+                                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm print:hidden ${
+                                    actionBanner.type === 'success'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300'
+                                }`}
+                            >
+                                <div className="flex items-center gap-2">
+                                    {actionBanner.type === 'success' ? (
+                                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                    ) : (
+                                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                                    )}
+                                    <span>{actionBanner.text}</span>
+                                </div>
+                                <button type="button" onClick={() => setActionBanner(null)} className="opacity-70 hover:opacity-100">
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+                        )}
+
                         <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-                            <div className="border-b border-border bg-muted/40 px-4 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
                                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                                     <History className="h-4 w-4 text-violet-600" />
                                     รายการเคลื่อนไหวทั้งหมดในรอบ ({cardData.movements.length} รายการ)
                                 </h3>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setShowLogsModal(true)}
+                                    className="rounded-xl print:hidden"
+                                >
+                                    <ClipboardList className="mr-1.5 h-4 w-4 text-amber-600" />
+                                    ประวัติการแก้ไข / กู้คืน (Log)
+                                    {(cardData.audit_logs?.length ?? 0) > 0 && (
+                                        <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                                            {cardData.audit_logs?.length}
+                                        </span>
+                                    )}
+                                </Button>
                             </div>
 
                             <table className="min-w-full divide-y divide-border text-sm">
@@ -511,6 +683,7 @@ export default function StockCard({
                                         <th className="px-4 py-3 font-semibold text-right font-bold">คงเหลือ</th>
                                         <th className="px-4 py-3 font-semibold">บรรจุภัณฑ์ / ผู้บันทึก</th>
                                         <th className="px-4 py-3 font-semibold">หมายเหตุ</th>
+                                        <th className="px-4 py-3 font-semibold text-center print:hidden">จัดการ</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-border bg-card">
@@ -525,6 +698,7 @@ export default function StockCard({
                                             {cardData.starting_balance.toLocaleString()} {cardData.item.unit}
                                         </td>
                                         <td className="px-4 py-2.5 text-xs text-muted-foreground" colSpan={2}>ยอดสะสมก่อนหน้านี้</td>
+                                        <td className="px-4 py-2.5 print:hidden" />
                                     </tr>
 
                                     {cardData.movements.map((m) => (
@@ -569,12 +743,36 @@ export default function StockCard({
                                             <td className="px-4 py-3 text-xs text-muted-foreground">
                                                 {m.note || '—'}
                                             </td>
+                                            <td className="px-4 py-3 text-center print:hidden">
+                                                <div className="inline-flex items-center gap-1">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-8 p-0 text-violet-600 hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/50"
+                                                        title="แก้ไขรายการ"
+                                                        onClick={() => openEditModal(m)}
+                                                    >
+                                                        <Pencil className="h-3.5 w-3.5" />
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-8 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50"
+                                                        title="ลบรายการ"
+                                                        onClick={() => openDeleteModal(m)}
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </Button>
+                                                </div>
+                                            </td>
                                         </tr>
                                     ))}
 
                                     {cardData.movements.length === 0 && (
                                         <tr>
-                                            <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                                            <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
                                                 ไม่มีรายการเคลื่อนไหว (รับ/จ่าย/โอน) ในช่วงวันที่เลือก
                                             </td>
                                         </tr>
@@ -585,6 +783,278 @@ export default function StockCard({
                     </div>
                 )}
             </div>
+
+            {/* Edit Movement Modal */}
+            {editingRow && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
+                    <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-xl">
+                        <div className="flex items-center justify-between border-b border-border pb-3">
+                            <div>
+                                <h3 className="text-lg font-bold text-foreground">แก้ไขรายการในบัตรคุมยา</h3>
+                                <p className="text-xs text-muted-foreground">
+                                    {editingRow.type_label} · {editingRow.document_no}
+                                </p>
+                            </div>
+                            <button type="button" onClick={() => setEditingRow(null)} className="text-muted-foreground hover:text-foreground">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitEdit} className="mt-4 space-y-4">
+                            {editError && (
+                                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+                                    {editError}
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label className="mb-1 block text-xs font-medium text-muted-foreground">วัน/เวลา *</label>
+                                    <Input
+                                        type="datetime-local"
+                                        value={editMovedAt}
+                                        onChange={(e) => setEditMovedAt(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                                        จำนวน ({editingRow.unit}) *
+                                    </label>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={editQty}
+                                        onChange={(e) => setEditQty(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">หมายเหตุ</label>
+                                <Input
+                                    value={editNote}
+                                    onChange={(e) => setEditNote(e.target.value)}
+                                    placeholder="ระบุหมายเหตุ (ถ้ามี)"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                                    เหตุผลการแก้ไข (บันทึกใน Log) *
+                                </label>
+                                <Input
+                                    value={editReason}
+                                    onChange={(e) => setEditReason(e.target.value)}
+                                    placeholder="เช่น กรอกจำนวนรับผิด, แก้ไขหมายเหตุ..."
+                                    required
+                                />
+                            </div>
+
+                            <label className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={editSyncStock}
+                                    onChange={(e) => setEditSyncStock(e.target.checked)}
+                                    className="mt-0.5 rounded border-input"
+                                />
+                                <span>
+                                    <strong className="text-foreground">ปรับยอดคงเหลือในคลังและ Lot ตามส่วนต่างอัตโนมัติ</strong>
+                                    <span className="block text-muted-foreground">
+                                        ระบบจะคำนวณส่วนต่างและปรับยอดจริงในสต็อกให้ตรงกับบัตรคุมยา (ทุกการแก้ไขจะถูกเก็บเป็น Log เพื่อกู้คืนได้)
+                                    </span>
+                                </span>
+                            </label>
+
+                            <div className="flex justify-end gap-2 pt-2">
+                                <Button type="button" variant="outline" onClick={() => setEditingRow(null)} className="rounded-xl">
+                                    ยกเลิก
+                                </Button>
+                                <Button type="submit" disabled={isSubmittingEdit} className="rounded-xl bg-violet-700 hover:bg-violet-800">
+                                    {isSubmittingEdit ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Delete Movement Modal */}
+            {deletingRow && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
+                    <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl">
+                        <div className="flex items-center justify-between border-b border-border pb-3">
+                            <h3 className="text-lg font-bold text-rose-600">ยืนยันลบรายการในบัตรคุมยา</h3>
+                            <button type="button" onClick={() => setDeletingRow(null)} className="text-muted-foreground hover:text-foreground">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitDelete} className="mt-4 space-y-4">
+                            {deleteError && (
+                                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+                                    {deleteError}
+                                </div>
+                            )}
+
+                            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                                <div><strong>รายการ:</strong> {deletingRow.type_label} ({deletingRow.date})</div>
+                                <div>
+                                    <strong>จำนวน:</strong> {deletingRow.in_qty > 0 ? `+${deletingRow.in_qty}` : `-${deletingRow.out_qty}`} {deletingRow.unit}
+                                </div>
+                                <div className="mt-1 text-muted-foreground">ข้อมูลเดิมจะถูกเก็บไว้ใน Log และสามารถกดกู้คืนกลับมาได้</div>
+                            </div>
+
+                            <div>
+                                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                                    เหตุผลการลบ (บันทึกใน Log) *
+                                </label>
+                                <Input
+                                    value={deleteReason}
+                                    onChange={(e) => setDeleteReason(e.target.value)}
+                                    placeholder="เช่น บันทึกซ้ำ, รายการผิดพลาด..."
+                                    required
+                                />
+                            </div>
+
+                            <label className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={deleteSyncStock}
+                                    onChange={(e) => setDeleteSyncStock(e.target.checked)}
+                                    className="mt-0.5 rounded border-input"
+                                />
+                                <span>
+                                    <strong className="text-foreground">ปรับคืนยอดคงเหลือในคลังและ Lot อัตโนมัติ</strong>
+                                    <span className="block text-muted-foreground">
+                                        หัก/คืนยอดสต็อกที่เกิดจากรายการนี้ออกจากยอดคงเหลือจริง
+                                    </span>
+                                </span>
+                            </label>
+
+                            <div className="flex justify-end gap-2 pt-2">
+                                <Button type="button" variant="outline" onClick={() => setDeletingRow(null)} className="rounded-xl">
+                                    ยกเลิก
+                                </Button>
+                                <Button type="submit" disabled={isSubmittingDelete} variant="destructive" className="rounded-xl">
+                                    {isSubmittingDelete ? 'กำลังลบ...' : 'ยืนยันลบรายการ'}
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Audit Log & Restore Modal */}
+            {showLogsModal && cardData && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
+                    <div className="flex max-h-[85vh] w-full max-w-4xl flex-col rounded-2xl border border-border bg-card shadow-xl">
+                        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+                            <div>
+                                <h3 className="flex items-center gap-2 text-lg font-bold text-foreground">
+                                    <ClipboardList className="h-5 w-5 text-amber-600" />
+                                    ประวัติการแก้ไข / ลบ และกู้คืนข้อมูล (Audit Log)
+                                </h3>
+                                <p className="text-xs text-muted-foreground">
+                                    {cardData.item.name} ({cardData.item.icode}) · {cardData.location?.name || 'ทุกคลัง'}
+                                </p>
+                            </div>
+                            <button type="button" onClick={() => setShowLogsModal(false)} className="text-muted-foreground hover:text-foreground">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-6">
+                            {(cardData.audit_logs?.length ?? 0) === 0 ? (
+                                <div className="py-12 text-center text-sm text-muted-foreground">
+                                    ยังไม่มีประวัติการแก้ไขหรือลบข้อมูลสำหรับรายการนี้
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    {cardData.audit_logs?.map((log) => {
+                                        const canRestore = (log.action === 'update' || log.action === 'delete') && !log.restored_at;
+                                        return (
+                                            <div key={log.id} className="rounded-xl border border-border bg-muted/20 p-4 text-xs">
+                                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className={`rounded-md px-2 py-0.5 font-bold ${
+                                                            log.action === 'update'
+                                                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                                                : log.action === 'delete'
+                                                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                                        }`}>
+                                                            {log.action === 'update' ? 'แก้ไขข้อมูล' : log.action === 'delete' ? 'ลบรายการ' : 'กู้คืนข้อมูล'}
+                                                        </span>
+                                                        <span className="font-mono text-muted-foreground">Log #{log.id} · Movement #{log.movement_id}</span>
+                                                        <span className="text-muted-foreground">โดย <b>{log.user_name}</b></span>
+                                                        <span className="font-mono text-muted-foreground">{log.created_at}</span>
+                                                    </div>
+
+                                                    {canRestore ? (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={restoringLogId === log.id}
+                                                            onClick={() => handleRestoreLog(log.id)}
+                                                            className="h-7 rounded-lg border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300"
+                                                        >
+                                                            <Undo2 className="mr-1 h-3.5 w-3.5" />
+                                                            {restoringLogId === log.id ? 'กำลังกู้คืน...' : 'กู้คืนค่าเดิม'}
+                                                        </Button>
+                                                    ) : log.restored_at ? (
+                                                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                                                            กู้คืนแล้วเมื่อ {log.restored_at} {log.restored_by_name ? `โดย ${log.restored_by_name}` : ''}
+                                                        </span>
+                                                    ) : null}
+                                                </div>
+
+                                                {log.reason && (
+                                                    <div className="mt-2 text-foreground">
+                                                        <span className="text-muted-foreground">เหตุผล:</span> {log.reason}
+                                                    </div>
+                                                )}
+
+                                                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                                    <div className="rounded-lg border border-border bg-background p-2">
+                                                        <div className="font-semibold text-muted-foreground mb-1">ค่าเดิม (Before)</div>
+                                                        <div>จำนวน: <b>{log.old_values?.qty ?? '—'}</b></div>
+                                                        <div>วัน/เวลา: <span className="font-mono">{log.old_values?.created_at ?? '—'}</span></div>
+                                                        <div>หมายเหตุ: {log.old_values?.note || '—'}</div>
+                                                    </div>
+                                                    <div className="rounded-lg border border-border bg-background p-2">
+                                                        <div className="font-semibold text-muted-foreground mb-1">ค่าใหม่ (After)</div>
+                                                        {log.new_values ? (
+                                                            <>
+                                                                <div>จำนวน: <b>{log.new_values?.qty ?? '—'}</b></div>
+                                                                <div>วัน/เวลา: <span className="font-mono">{log.new_values?.created_at ?? '—'}</span></div>
+                                                                <div>หมายเหตุ: {log.new_values?.note || '—'}</div>
+                                                            </>
+                                                        ) : (
+                                                            <div className="text-rose-600 font-medium">ถูกลบออกจากบัตรคุมยา</div>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {log.stock_synced && log.stock_delta !== 0 && (
+                                                    <div className="mt-1.5 text-[11px] text-muted-foreground">
+                                                        ผลต่างที่ปรับยอดสต็อก: <b className={log.stock_delta > 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                                                            {log.stock_delta > 0 ? `+${log.stock_delta}` : log.stock_delta}
+                                                        </b> {cardData.item.unit}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </AppLayout>
     );
 }

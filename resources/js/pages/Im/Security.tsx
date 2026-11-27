@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { ImPage, StatCard, Panel, Modal, Field, StatusPill, EmptyState } from '@/pages/Im/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,7 +52,16 @@ export default function Security({ policies, awareness, drills, backups, summary
 
     return (
         <ImPage active="im.security" icon={Lock} badge="หมวดที่ 3" title="Security, PDPA & Business Continuity" subtitle="นโยบายความมั่นคงปลอดภัยและการสำรอง/กู้คืนระบบ"
-            actions={<Button onClick={() => setModal(tab)} className="rounded-xl bg-sky-600 hover:bg-sky-700"><Plus className="mr-1 h-4 w-4" /> เพิ่มรายการ</Button>}>
+            actions={
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" asChild className="rounded-xl">
+                        <Link href={route('firewall.security-audit')}>
+                            <ShieldCheck className="mr-1 h-4 w-4" /> ตรวจความปลอดภัยเว็บ &amp; FortiGate
+                        </Link>
+                    </Button>
+                    <Button onClick={() => setModal(tab)} className="rounded-xl bg-sky-600 hover:bg-sky-700"><Plus className="mr-1 h-4 w-4" /> เพิ่มรายการ</Button>
+                </div>
+            }>
 
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                 <StatCard label="นโยบายทั้งหมด" value={summary.policies} sub={`PDPA ${summary.pdpa} ฉบับ`} icon={FileText} tone="violet" />

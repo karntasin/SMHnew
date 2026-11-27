@@ -71,15 +71,18 @@ export default function DocumentSubNav({ active }: { active: DocumentTabKey }) {
         (typeof r === 'string' ? r : r.name || '').toLowerCase()
     );
 
-    const isBoss = userRoles.includes('boss');
+    const isDirector =
+        userRoles.includes('boss') ||
+        Boolean(auth?.user?.position && (auth.user.position.includes('ผู้อำนวยการ') || auth.user.position.includes('ผอ.')));
+    const isBoss = isDirector;
     const isAdmin = userRoles.includes('admin') || userRoles.includes('superuser');
 
     // กรองแท็บตามสิทธิ์ของแต่ละบทบาท:
-    // 1. บทบาท boss จะเห็นแค่ 4 แท็บ: ภาพรวม, รายการหนังสือ, กล่องงาน ผอ., ผู้ช่วย AI
+    // 1. ตำแหน่งผู้อำนวยการ (หรือบทบาท boss) จะเห็น: ภาพรวม, รายการหนังสือ, กล่องงาน ผอ., ผู้ช่วย AI
     // 2. บทบาท admin จะเห็นได้ทุกแท็บ (รวมถึง กล่องงาน ผอ.)
-    // 3. บทบาทอื่นๆ (header, user ฯลฯ) จะไม่เห็นเมนู "กล่องงาน ผอ."
+    // 3. บทบาทอื่นๆ (header, user ฯลฯ ที่ไม่ใช่ ผอ.) จะไม่เห็นเมนู "กล่องงาน ผอ."
     const visibleTabs = tabs.filter((tab) => {
-        if (isBoss) {
+        if (isDirector && !isAdmin) {
             return [
                 'documents.dashboard',
                 'documents.index',
@@ -89,7 +92,7 @@ export default function DocumentSubNav({ active }: { active: DocumentTabKey }) {
         }
 
         if (tab.key === 'documents.director.index') {
-            return isAdmin;
+            return isDirector || isAdmin;
         }
 
         return true;

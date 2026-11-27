@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import DocumentShell from './DocumentShell';
 import { documentBreadcrumbs } from './DocumentSubNav';
+import AiReadingLoadingModal from './components/AiReadingLoadingModal';
 import axios from 'axios';
 
 interface DepartmentItem {
@@ -503,6 +504,14 @@ export default function Create({ departments = [], directors = [], users = [] }:
                     </Button>
                 </div>
             </form>
+
+            {/* Popup แสดงรูปการ์ตูนกำลังอ่านหนังสือพร้อมเวลานับถอยหลัง */}
+            <AiReadingLoadingModal 
+                isOpen={isAnalyzing} 
+                estimatedSeconds={18} 
+                title="AI กำลังอ่านและวิเคราะห์หนังสือ"
+                subtitle="ระบบกำลังอ่านเอกสาร สกัดเลขที่หนังสือ เรื่อง และสรุปสาระสำคัญอัตโนมัติ..."
+            />
         </DocumentShell>
     );
 }

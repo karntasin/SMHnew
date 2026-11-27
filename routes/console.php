@@ -79,3 +79,8 @@ Schedule::exec($detachedBackup.' appdb')
 Schedule::exec($detachedBackup.' dotenv')
     ->dailyAt('05:30')
     ->timezone('Asia/Bangkok');
+
+Schedule::command('firewall:security-audit --notify')
+    ->dailyAt('06:00')
+    ->timezone('Asia/Bangkok')
+    ->when(fn () => (bool) config('fortigate.audit.schedule_enabled', true));

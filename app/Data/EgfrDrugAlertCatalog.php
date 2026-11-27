@@ -120,11 +120,14 @@ final class EgfrDrugAlertCatalog
     /** @return list<array<string, mixed>> */
     private static function empagliflozin10Rules(): array
     {
-        // ตามไฟล์: <20 ห้ามใช้ | <30 ALERT | 30–44 ALERT Max 10 | ≥45 ใช้ได้ Max 10
+        // Empagliflozin 10 mg / Glyxambi 10/5:
+        // eGFR < 20: ห้ามใช้ (Contraindicated)
+        // eGFR 20–44: ใช้ได้ Max 10 mg/วัน (ห้ามใช้ขนาด 25 mg)
+        // eGFR ≥ 45: ใช้ได้ Max 10 mg/วัน
         return [
             ['max_exclusive' => 20, 'severity' => 'contraindicated', 'note' => 'ห้ามใช้เมื่อ eGFR < 20'],
-            ['min_inclusive' => 20, 'max_exclusive' => 30, 'severity' => 'alert', 'max_dose_mg' => 10, 'note' => 'eGFR < 30 → ALERT · Max 10 mg/วัน'],
-            ['min_inclusive' => 30, 'max_exclusive' => 45, 'severity' => 'alert', 'max_dose_mg' => 10, 'note' => 'eGFR 30–44 → ALERT · Max 10 mg/วัน'],
+            ['min_inclusive' => 20, 'max_exclusive' => 30, 'severity' => 'ok', 'max_dose_mg' => 10, 'note' => 'eGFR < 30 → Max 10 mg/วัน'],
+            ['min_inclusive' => 30, 'max_exclusive' => 45, 'severity' => 'ok', 'max_dose_mg' => 10, 'note' => 'eGFR 30–44 → Max 10 mg/วัน'],
             ['min_inclusive' => 45, 'severity' => 'ok', 'max_dose_mg' => 10, 'note' => 'eGFR ≥ 45 → Max 10 mg/วัน'],
         ];
     }
@@ -160,11 +163,11 @@ final class EgfrDrugAlertCatalog
     /** @return list<array<string, mixed>> */
     private static function sitagliptinRules(): array
     {
-        // ตามไฟล์: <15 Max 25 ALERT | <30 Max 25 ALERT | 30–50 Max 50 ALERT | >50 ใช้เต็มได้ Max 100
+        // Sitagliptin: <15 Max 25 | 15–29 Max 25 | 30–50 Max 50 | >50 Max 100
         return [
-            ['max_exclusive' => 15, 'severity' => 'alert', 'max_dose_mg' => 25, 'note' => 'eGFR < 15 → ALERT · Max 25 mg/วัน'],
-            ['min_inclusive' => 15, 'max_exclusive' => 30, 'severity' => 'alert', 'max_dose_mg' => 25, 'note' => 'eGFR < 30 → ALERT · Max 25 mg/วัน'],
-            ['min_inclusive' => 30, 'max_exclusive' => 50, 'severity' => 'alert', 'max_dose_mg' => 50, 'note' => 'eGFR 30–50 → ALERT · Max 50 mg/วัน'],
+            ['max_exclusive' => 15, 'severity' => 'ok', 'max_dose_mg' => 25, 'note' => 'eGFR < 15 → Max 25 mg/วัน'],
+            ['min_inclusive' => 15, 'max_exclusive' => 30, 'severity' => 'ok', 'max_dose_mg' => 25, 'note' => 'eGFR < 30 → Max 25 mg/วัน'],
+            ['min_inclusive' => 30, 'max_exclusive' => 50, 'severity' => 'ok', 'max_dose_mg' => 50, 'note' => 'eGFR 30–50 → Max 50 mg/วัน'],
             ['min_inclusive' => 50, 'severity' => 'ok', 'max_dose_mg' => 100, 'note' => 'eGFR > 50 → Max 100 mg/วัน'],
         ];
     }
@@ -173,9 +176,9 @@ final class EgfrDrugAlertCatalog
     private static function alogliptinRules(): array
     {
         return [
-            ['max_exclusive' => 15, 'severity' => 'alert', 'max_dose_mg' => 6.25, 'note' => 'eGFR < 15 → ALERT · Max 6.25 mg/วัน'],
-            ['min_inclusive' => 15, 'max_exclusive' => 30, 'severity' => 'alert', 'max_dose_mg' => 6.25, 'note' => 'eGFR < 30 → ALERT · Max 6.25 mg/วัน'],
-            ['min_inclusive' => 30, 'max_exclusive' => 50, 'severity' => 'alert', 'max_dose_mg' => 12.5, 'note' => 'eGFR 30–50 → ALERT · Max 12.5 mg/วัน'],
+            ['max_exclusive' => 15, 'severity' => 'ok', 'max_dose_mg' => 6.25, 'note' => 'eGFR < 15 → Max 6.25 mg/วัน'],
+            ['min_inclusive' => 15, 'max_exclusive' => 30, 'severity' => 'ok', 'max_dose_mg' => 6.25, 'note' => 'eGFR < 30 → Max 6.25 mg/วัน'],
+            ['min_inclusive' => 30, 'max_exclusive' => 50, 'severity' => 'ok', 'max_dose_mg' => 12.5, 'note' => 'eGFR 30–50 → Max 12.5 mg/วัน'],
             ['min_inclusive' => 50, 'severity' => 'ok', 'max_dose_mg' => 25, 'note' => 'eGFR > 50 → Max 25 mg/วัน'],
         ];
     }

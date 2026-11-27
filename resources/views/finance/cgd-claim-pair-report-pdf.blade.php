@@ -53,14 +53,18 @@
         $summary = $summary ?? [];
     @endphp
 
-    <h1>รายงานเปรียบเทียบผลต่างสิทธิ์จ่ายตรง: {{ $compareA['short_label'] }} VS {{ $compareB['short_label'] }}</h1>
-    <div class="meta">
-        {{ $hospitalName }} · {{ $doc }}
-        @if (!empty($startDateFilter) && !empty($endDateFilter))
-            · ช่วงวันที่รับบริการ {{ date('d/m/Y', strtotime($startDateFilter)) }} ถึง {{ date('d/m/Y', strtotime($endDateFilter)) }}
-        @endif
-        · สร้างเมื่อ {{ $generatedAt }}
-    </div>
+    @php
+        $pairMeta = e($hospitalName).' · '.e($doc)
+            .(!empty($startDateFilter) && !empty($endDateFilter)
+                ? ' · ช่วงวันที่รับบริการ '.date('d/m/Y', strtotime($startDateFilter)).' ถึง '.date('d/m/Y', strtotime($endDateFilter))
+                : '')
+            .' · สร้างเมื่อ '.e($generatedAt);
+    @endphp
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานเปรียบเทียบผลต่างสิทธิ์จ่ายตรง: '.$compareA['short_label'].' VS '.$compareB['short_label'],
+        'accentColor' => '#047857',
+        'subtitle' => $pairMeta,
+    ])
 
     <!-- แถบสรุป 7 รายการหลัก (ไฮไลต์ข้อที่เลือกเปรียบเทียบ) -->
     <table class="kpi">

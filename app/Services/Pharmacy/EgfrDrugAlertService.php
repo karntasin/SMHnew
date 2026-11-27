@@ -183,12 +183,8 @@ class EgfrDrugAlertService
 
                     if ($bandSeverity === 'contraindicated') {
                         $severityHit = 'contraindicated';
-                    } elseif ($bandSeverity === 'alert' && ! $doseExceeded) {
-                        // ช่วง ALERT ในไฟล์ — แจ้งแม้ขนาดยังไม่เกิน Max
-                        $severityHit = 'alert';
                     } elseif ($doseExceeded) {
-                        // เกิน Max ตามช่วง eGFR — ถ้าช่วงนั้นเป็น ALERT ในไฟล์ ให้แสดง ALERT
-                        $severityHit = $bandSeverity === 'alert' ? 'alert' : 'dose_exceeded';
+                        $severityHit = 'dose_exceeded';
                         $bandNote = sprintf(
                             'ALERT · eGFR %.1f อยู่ในช่วงที่ต้องปรับขนาด (Max %.0f mg/วัน) แต่สั่ง %.0f mg/วัน — เกินเพดาน%s',
                             (float) $egfr,
@@ -197,7 +193,7 @@ class EgfrDrugAlertService
                             $doseAssumed ? ' (ประมาณจากความแรงเม็ด)' : ''
                         );
                     } else {
-                        // ไม่เกิน Max → ไม่แจ้ง
+                        // ขนาดยาถูกต้อง ไม่เกินเพดาน Max ของช่วง eGFR → ไม่แจ้งเตือน
                         continue;
                     }
                 }

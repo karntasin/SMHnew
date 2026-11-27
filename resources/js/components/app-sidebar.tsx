@@ -231,7 +231,7 @@ export function AppSidebar() {
   ];
 
   return (
-    <Sidebar collapsible="icon" variant="inset" className="border-r border-sidebar-border">
+    <Sidebar collapsible="icon" variant="inset" className="print:hidden border-r border-sidebar-border">
       <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
         <SidebarMenu>
           <SidebarMenuItem>

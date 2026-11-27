@@ -95,4 +95,20 @@ return [
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
     ],
+
+    'openthai_ocr' => [
+        'enabled' => env('OPENTHAI_OCR_ENABLED', false),
+        'url' => rtrim(env('OPENTHAI_OCR_URL', 'http://192.168.1.191:8001'), '/'),
+        'timeout' => (int) env('OPENTHAI_OCR_TIMEOUT', 45),
+    ],
+
+    'im_agent' => [
+        'report_token' => (string) env('IM_AGENT_REPORT_TOKEN', ''),
+        'require_token' => filter_var(env('IM_AGENT_REQUIRE_TOKEN', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'hosxp_vn' => [
+        'api_token' => (string) env('HOSXP_VN_API_TOKEN', ''),
+        'require_token' => filter_var(env('HOSXP_VN_REQUIRE_TOKEN', false), FILTER_VALIDATE_BOOLEAN),
+    ],
 ];

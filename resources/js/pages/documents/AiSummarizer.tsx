@@ -4,14 +4,18 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
-import { Sparkles, Loader2, Upload, Download, FileText } from 'lucide-react';
+import { Sparkles, Loader2, Upload, Download, FileText, Cpu, CheckCircle } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import DocumentShell from './DocumentShell';
 import { documentBreadcrumbs } from './DocumentSubNav';
+import AiReadingLoadingModal from './components/AiReadingLoadingModal';
 import axios from 'axios';
 
 export default function AiSummarizer() {
     const [file, setFile] = useState<File | null>(null);
     const [summary, setSummary] = useState('');
+    const [modelUsed, setModelUsed] = useState('');
+    const [isLocalOcr, setIsLocalOcr] = useState(false);
     const [isSummarizing, setIsSummarizing] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
 
@@ -26,6 +30,8 @@ export default function AiSummarizer() {
         try {
             const res = await axios.post(route('documents.summarizeAi'), formData);
             setSummary(res.data.summary);
+            setModelUsed(res.data.model_used || '');
+            setIsLocalOcr(Boolean(res.data.is_local_ocr));
         } catch (error: any) {
             alert(error.response?.data?.error || "เกิดข้อผิดพลาดในการสรุปเนื้อหา");
         } finally {
@@ -110,7 +116,14 @@ export default function AiSummarizer() {
 
                 <div className="space-y-3 pt-4 border-t border-slate-100">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Label className="text-base font-semibold">2. ผลลัพธ์การสรุป (สามารถแก้ไขได้)</Label>
+                        <div className="flex items-center gap-2">
+                            <Label className="text-base font-semibold">2. ผลลัพธ์การสรุป (สามารถแก้ไขได้)</Label>
+                            {modelUsed && (
+                                <Badge className={isLocalOcr ? "bg-emerald-100 text-emerald-800 border-emerald-300 flex items-center gap-1" : "bg-violet-100 text-violet-800 border-violet-300 flex items-center gap-1"}>
+                                    <Cpu className="w-3 h-3" /> {modelUsed}
+                                </Badge>
+                            )}
+                        </div>
                         <div className="flex items-center gap-2">
                             {summary && (
                                 <Button
@@ -147,6 +160,9 @@ export default function AiSummarizer() {
                 </div>
                 
             </div>
+
+            {/* Popup แสดงรูปการ์ตูนกำลังอ่านหนังสือพร้อมเวลานับถอยหลัง */}
+            <AiReadingLoadingModal isOpen={isSummarizing} estimatedSeconds={15} />
         </DocumentShell>
     );
 }

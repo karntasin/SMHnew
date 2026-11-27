@@ -20,6 +20,7 @@ import AppLayout from '@/layouts/app-layout';
 import InlineBarcodeScanner from '@/components/pharmacy/InlineBarcodeScanner';
 import PharmacySubNav, { pharmacyBreadcrumbs } from '@/pages/Pharmacy/PharmacySubNav';
 import { Button } from '@/components/ui/button';
+import DepartmentCombobox, { DepartmentOption } from '@/components/ui/department-combobox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ThaiDatePicker } from '@/components/ui/thai-date-picker';
@@ -94,6 +95,7 @@ type Props = {
     locations: Location[];
     selectedLocationId: number;
     recentMovements: Movement[];
+    departments?: DepartmentOption[];
     stats: {
         today_issued_qty: number;
         today_issued_count: number;
@@ -107,6 +109,7 @@ export default function DrugOut({
     locations,
     selectedLocationId: initialLocationId,
     recentMovements,
+    departments = [],
     stats,
     initialBarcode = '',
 }: Props) {
@@ -152,30 +155,6 @@ export default function DrugOut({
     const [returnLotId, setReturnLotId] = useState('');
     const [returnNote, setReturnNote] = useState('');
     const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
-
-    // Quick department chips
-    const commonDepartments = isSupply
-        ? [
-              'ตึกผู้ป่วยใน (IPD)',
-              'ห้องฉุกเฉิน (ER)',
-              'ห้องผ่าตัด (OR)',
-              'คลินิก ARI',
-              'ห้องคลอด (LR)',
-              'กลุ่มงานทันตกรรม',
-              'แผนกไตเทียม',
-              'ออกหน่วยแพทย์เคลื่อนที่',
-              'งานเวชปฏิบัติครอบครัว (PCU)',
-          ]
-        : [
-              'ตึกผู้ป่วยใน (IPD)',
-              'ห้องฉุกเฉิน (ER)',
-              'ห้องผ่าตัด (OR)',
-              'คลินิก ARI',
-              'ห้องคลอด (LR)',
-              'กลุ่มงานทันตกรรม',
-              'แผนกไตเทียม',
-              'ออกหน่วยแพทย์เคลื่อนที่',
-          ];
 
     // Load Stock Info for selected drug in location
     const loadStockInfo = async (drugIcode: string, locId: number, preferredUnitId?: number) => {
@@ -742,25 +721,16 @@ export default function DrugOut({
                                                 {/* Recipient / Department */}
                                                 <div className="space-y-1.5">
                                                     <Label className="text-xs font-bold">หน่วยงาน / แผนก / ผู้รับ{noun}</Label>
-                                                    <Input
+                                                    <DepartmentCombobox
+                                                        departments={departments}
                                                         value={issueRecipient}
-                                                        onChange={(e) => setIssueRecipient(e.target.value)}
-                                                        placeholder="เช่น ตึกผู้ป่วยใน IPD, ห้องฉุกเฉิน ER, ห้องผ่าตัด, ออกหน่วยแพทย์, ชื่อผู้ป่วย..."
-                                                        className="rounded-xl bg-background"
+                                                        onChange={setIssueRecipient}
+                                                        placeholder="เลือกหรือค้นหาหน่วยงาน / แผนก..."
+                                                        invalid={Boolean(errors?.recipient)}
                                                     />
-                                                    {/* Quick Chips */}
-                                                    <div className="flex flex-wrap gap-1 pt-1">
-                                                        {commonDepartments.map((dept) => (
-                                                            <button
-                                                                key={dept}
-                                                                type="button"
-                                                                onClick={() => setIssueRecipient(dept)}
-                                                                className="rounded-lg border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
-                                                            >
-                                                                + {dept}
-                                                            </button>
-                                                        ))}
-                                                    </div>
+                                                    {errors?.recipient && (
+                                                        <p className="text-xs font-medium text-rose-600">{errors.recipient}</p>
+                                                    )}
                                                 </div>
 
                                                 <div className="grid gap-4 sm:grid-cols-2">

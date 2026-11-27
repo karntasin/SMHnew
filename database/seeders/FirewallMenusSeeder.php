@@ -85,6 +85,12 @@ class FirewallMenusSeeder extends Seeder
                 'route' => 'firewall.logs',
                 'order' => 5,
             ],
+            [
+                'title' => 'ตรวจสอบความปลอดภัย',
+                'icon' => 'ShieldCheck',
+                'route' => 'firewall.security-audit',
+                'order' => 6,
+            ],
         ];
 
         foreach ($children as $child) {

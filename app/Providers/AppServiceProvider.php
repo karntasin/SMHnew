@@ -8,14 +8,16 @@ use App\Models\User;
 use App\Models\SettingApp;
 use Spatie\Permission\Models\Role;
 use App\Observers\GlobalActivityLogger;
+use App\Support\HospitalLogo;
 use App\Support\TlsCaBundle;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Permission\Models\Permission;
-use Illuminate\Support\Facades\URL;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -32,6 +34,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        AppDbSafetyServiceProvider::enforce();
+
         TlsCaBundle::apply();
         if ($ca = TlsCaBundle::path()) {
             Http::globalOptions(['verify' => $ca]);
@@ -93,5 +97,30 @@ class AppServiceProvider extends ServiceProvider
         SettingApp::observe(GlobalActivityLogger::class);
 
         Event::listen(NotificationSent::class, ForwardDatabaseNotificationToFshhChat::class);
+
+        View::composer([
+            'dashboard.*-pdf',
+            'department-data.*-pdf',
+            'drug-usage.*-pdf',
+            'env.*-pdf',
+            'finance.*-pdf',
+            'hosxp.*-pdf',
+            'ic.*-pdf',
+            'im.*-pdf',
+            'mra.*-pdf',
+            'quality-indicators.*-pdf',
+            'settings.*-pdf',
+            'settings.manuals.*-pdf',
+            'hrd.certificate',
+            'docs.*',
+        ], function ($view): void {
+            $data = $view->getData();
+            if (! array_key_exists('hospitalLogoUri', $data) || empty($data['hospitalLogoUri'])) {
+                $view->with('hospitalLogoUri', HospitalLogo::dataUri());
+            }
+            if (! array_key_exists('hospitalName', $data) || empty($data['hospitalName'])) {
+                $view->with('hospitalName', config('department_data.hospital_name', 'โรงพยาบาลค่ายสุรสิงหนาท'));
+            }
+        });
     }
 }

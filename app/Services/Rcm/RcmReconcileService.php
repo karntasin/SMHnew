@@ -502,6 +502,122 @@ class RcmReconcileService
     }
 
     /**
+     * ค้นหาผู้ป่วยที่ติด C-Deny / Error ด่วนด้วย HN, ชื่อผู้ป่วย, Tran ID, SEQ หรือเลข REP
+     */
+    public function searchCDenyPatients(string $searchTerm, array $filters = []): array
+    {
+        $term = trim($searchTerm);
+        if ($term === '') {
+            return [];
+        }
+
+        $dateRange = $this->resolveDateRange($filters);
+
+        $query = DB::table('finance_cgd_stm_rows as r')
+            ->leftJoin('finance_cgd_stm_batches as b', 'b.id', '=', 'r.batch_id')
+            ->leftJoin('finance_cgd_stm_rows as sr', 'sr.id', '=', 'r.settling_row_id')
+            ->leftJoin('finance_cgd_appeal_cases as a', 'a.match_key', '=', 'r.match_key')
+            ->whereNotNull('r.error_code')
+            ->where('r.error_code', '!=', '');
+
+        // ค้นหาตาม HN (ทั้งมีและไม่มี 0 นำหน้า), PID, ชื่อ, SEQ, REP, Tran ID
+        $query->where(function ($q) use ($term) {
+            $rawTerm = '%' . $term . '%';
+            $strippedTerm = '%' . ltrim($term, '0') . '%';
+            $q->where('r.hn', 'LIKE', $rawTerm)
+              ->orWhere('r.hn', 'LIKE', $strippedTerm)
+              ->orWhere('r.pid', 'LIKE', $rawTerm)
+              ->orWhere('r.patient_name', 'LIKE', $rawTerm)
+              ->orWhere('r.seq_no', 'LIKE', $rawTerm)
+              ->orWhere('r.rep_no', 'LIKE', $rawTerm)
+              ->orWhere('r.tran_id', 'LIKE', $rawTerm);
+        });
+
+        // กรองตามช่วงวันที่
+        if (! empty($dateRange['start_date']) && ! empty($dateRange['end_date'])) {
+            $query->whereBetween('r.visit_date', [$dateRange['start_date'], $dateRange['end_date']]);
+        }
+
+        // กรองตามกองทุน
+        $scheme = strtolower($filters['scheme'] ?? 'cgd');
+        if ($scheme !== 'all') {
+            if ($scheme === 'lgo') {
+                $query->where(function ($q) {
+                    $q->where('b.scheme', 'lgo')
+                      ->orWhere('r.fund_codes', 'LIKE', '%LG%')
+                      ->orWhere('r.fund_codes', 'LIKE', '%LGO%')
+                      ->orWhere('b.filename', 'LIKE', '%LGO%');
+                });
+            } elseif ($scheme === 'ucs') {
+                $query->where(function ($q) {
+                    $q->where('b.scheme', 'ucs')
+                      ->orWhere('r.fund_codes', 'LIKE', '%UC%')
+                      ->orWhere('r.fund_codes', 'LIKE', '%UCS%');
+                });
+            } elseif ($scheme === 'cgd' || $scheme === 'ofc') {
+                $query->where(function ($q) {
+                    $q->where('b.scheme', 'cgd')
+                      ->orWhere('r.fund_codes', 'LIKE', '%OFC%')
+                      ->orWhere('r.fund_codes', 'LIKE', '%CS%')
+                      ->orWhere('b.filename', 'LIKE', '%_OPCS_%')
+                      ->orWhere('b.filename', 'LIKE', '%_IPCS_%');
+                });
+            }
+        }
+
+        $rows = $query->select([
+            'r.id', 'r.batch_id', 'r.rep_no', 'r.tran_id', 'r.seq_no',
+            'r.hn', 'r.an', 'r.pid', 'r.patient_name', 'r.visit_date',
+            'r.amount_claim', 'r.amount_approved', 'r.error_code', 'r.fund_codes',
+            'r.is_settled', 'r.settling_row_id', 'r.settling_rep_no', 'r.settled_at',
+            'sr.rep_no as settling_rep_num', 'sr.amount_approved as settling_approved',
+            'a.id as appeal_id', 'a.current_status as appeal_status'
+        ])
+        ->orderBy('r.is_settled', 'asc')
+        ->orderBy('r.visit_date', 'desc')
+        ->limit(20)
+        ->get();
+
+        $results = [];
+        foreach ($rows as $r) {
+            $codes = array_filter(array_map('trim', explode(',', (string) $r->error_code)));
+            $catalogInfos = [];
+            foreach ($codes as $c) {
+                $clean = ltrim($c, 'Cc');
+                $cat = $this->cDenyCatalog->lookup($clean);
+                $catalogInfos[] = [
+                    'code' => $clean,
+                    'title' => $cat['title'] ?? ('รหัส ' . $clean),
+                    'solution' => $cat['solution'] ?? '',
+                ];
+            }
+
+            $settlingRep = (string) ($r->settling_rep_no ?: $r->settling_rep_num);
+
+            $results[] = [
+                'id' => (int) $r->id,
+                'hn' => PiiMask::hn($r->hn),
+                'raw_hn' => (string) $r->hn,
+                'patient_name' => PiiMask::name(null, $r->patient_name, null),
+                'visit_date' => (string) $r->visit_date,
+                'visit_date_thai' => $r->visit_date ? $this->formatThaiDateSimple($r->visit_date) : '-',
+                'claim_amount' => (float) $r->amount_claim,
+                'approved_amount' => (float) $r->amount_approved,
+                'shortfall' => max(0, (float) $r->amount_claim - (float) $r->amount_approved),
+                'error_code' => (string) $r->error_code,
+                'error_codes_info' => $catalogInfos,
+                'orig_rep_no' => (string) $r->rep_no,
+                'is_settled' => (bool) $r->is_settled,
+                'settling_rep_no' => $settlingRep,
+                'appeal_id' => $r->appeal_id ? (int) $r->appeal_id : null,
+                'appeal_status' => (string) ($r->appeal_status ?? ''),
+            ];
+        }
+
+        return $results;
+    }
+
+    /**
      * แปลง period_label (เช่น 25690417) หรือวันที่ ISO เป็นวันที่ไทยที่อ่านง่าย เช่น "17 เม.ย. 2569"
      */
     protected function formatPeriodThaiDate(?string $period, ?string $fallback = null): string
@@ -600,7 +716,7 @@ class RcmReconcileService
     {
         // 1.0 ตัดยอดเคสที่ได้รับเงินชดเชยแล้วใน Statement STM จริง (finance_stm_detail_rows)
         if (\Illuminate\Support\Facades\Schema::hasTable('finance_stm_detail_rows')) {
-            // A. ตัดยอดโดยจับคู่ SEQ NO
+            // A. ตัดยอดโดยจับคู่ SEQ NO จาก STM จริง
             DB::statement("
                 UPDATE finance_cgd_stm_rows r
                 JOIN (
@@ -614,24 +730,30 @@ class RcmReconcileService
                     r.settled_at = NOW(),
                     r.updated_at = NOW()
                 WHERE r.is_settled = 0
+                  AND r.seq_no IS NOT NULL AND r.seq_no != ''
                   AND r.error_code IS NOT NULL AND r.error_code != ''
             ");
 
-            // B. ตัดยอดเคส OPD โดยจับคู่ HN + วันที่รับบริการ (กรณี seq_no ไม่ตรงหรือว่าง)
+            // B. ตัดยอดเคส OPD โดยจับคู่ HN + วันที่รับบริการ (เฉพาะกรณีไม่มี seq_no ทั้งสองฝั่ง และยอดเงินเบิกตรงกัน)
             DB::statement("
                 UPDATE finance_cgd_stm_rows r
                 JOIN (
-                    SELECT hn, visit_date, MAX(amount_approved) as stm_appr, MAX(claim_submission_no) as stm_sub
+                    SELECT hn, visit_date, amount_claim, MAX(amount_approved) as stm_appr, MAX(claim_submission_no) as stm_sub
                     FROM finance_stm_detail_rows
-                    WHERE amount_approved > 0 AND (an IS NULL OR an = '')
-                    GROUP BY hn, visit_date
-                ) s ON s.hn = r.hn AND s.visit_date = r.visit_date
+                    WHERE amount_approved > 0 
+                      AND (an IS NULL OR an = '')
+                      AND (seq_no IS NULL OR seq_no = '')
+                    GROUP BY hn, visit_date, amount_claim
+                ) s ON s.hn = r.hn 
+                   AND s.visit_date = r.visit_date
+                   AND ABS(s.amount_claim - r.amount_claim) <= 1.0
                 SET r.is_settled = 1,
                     r.settling_rep_no = s.stm_sub,
                     r.settled_at = NOW(),
                     r.updated_at = NOW()
                 WHERE r.is_settled = 0
                   AND (r.an IS NULL OR r.an = '')
+                  AND (r.seq_no IS NULL OR r.seq_no = '')
                   AND r.error_code IS NOT NULL AND r.error_code != ''
             ");
 
@@ -654,13 +776,14 @@ class RcmReconcileService
             ");
         }
 
-        // 1.1A ตัดยอดแถวที่ติด Error โดยมีแถวใน REP อื่นที่มีการอนุมัติเงิน (จับคู่ match_key)
+        // 1.1A ตัดยอดแถวที่ติด Error โดยมีแถวใน REP อื่นที่มีการอนุมัติเงิน (จับคู่ match_key ที่มี SEQ สมบูรณ์)
         $sqlErrors = "
             UPDATE finance_cgd_stm_rows r1
             JOIN (
                 SELECT match_key, MAX(id) as max_id, MAX(rep_no) as max_rep
                 FROM finance_cgd_stm_rows
                 WHERE amount_approved > 0 AND (error_code IS NULL OR error_code = '')
+                  AND match_key IS NOT NULL AND match_key != '' AND match_key NOT LIKE '%|'
                 GROUP BY match_key
             ) r2 ON r2.match_key = r1.match_key
             SET r1.is_settled = 1,
@@ -670,6 +793,7 @@ class RcmReconcileService
                 r1.updated_at = NOW()
             WHERE r1.is_settled = 0
               AND r1.id != r2.max_id
+              AND r1.match_key IS NOT NULL AND r1.match_key != '' AND r1.match_key NOT LIKE '%|'
               AND r1.error_code IS NOT NULL AND r1.error_code != ''
         ";
         DB::update($sqlErrors);
@@ -690,18 +814,24 @@ class RcmReconcileService
                 r1.updated_at = NOW()
             WHERE r1.is_settled = 0
               AND r1.id != r2.max_id
+              AND r1.seq_no IS NOT NULL AND r1.seq_no != ''
               AND r1.error_code IS NOT NULL AND r1.error_code != ''
         ");
 
-        // 1.1C ตัดยอด OPD โดย hn + visit_date
+        // 1.1C ตัดยอด OPD โดย hn + visit_date (เฉพาะกรณีไม่มี seq_no ทั้งสองฝั่ง และยอดเคลมตรงกัน)
         DB::statement("
             UPDATE finance_cgd_stm_rows r1
             JOIN (
-                SELECT hn, visit_date, MAX(id) as max_id, MAX(rep_no) as max_rep
+                SELECT hn, visit_date, amount_claim, MAX(id) as max_id, MAX(rep_no) as max_rep
                 FROM finance_cgd_stm_rows
-                WHERE amount_approved > 0 AND (error_code IS NULL OR error_code = '') AND (an IS NULL OR an = '')
-                GROUP BY hn, visit_date
-            ) r2 ON r2.hn = r1.hn AND r2.visit_date = r1.visit_date
+                WHERE amount_approved > 0 
+                  AND (error_code IS NULL OR error_code = '') 
+                  AND (an IS NULL OR an = '')
+                  AND (seq_no IS NULL OR seq_no = '')
+                GROUP BY hn, visit_date, amount_claim
+            ) r2 ON r2.hn = r1.hn 
+                AND r2.visit_date = r1.visit_date
+                AND ABS(r2.amount_claim - r1.amount_claim) <= 1.0
             SET r1.is_settled = 1,
                 r1.settling_row_id = r2.max_id,
                 r1.settling_rep_no = r2.max_rep,
@@ -710,24 +840,47 @@ class RcmReconcileService
             WHERE r1.is_settled = 0
               AND r1.id != r2.max_id
               AND (r1.an IS NULL OR r1.an = '')
+              AND (r1.seq_no IS NULL OR r1.seq_no = '')
               AND r1.error_code IS NOT NULL AND r1.error_code != ''
         ");
 
         // 1.2 ปรับปรุงสถานะในตาราง finance_cgd_error_cases ให้เป็น fixed
+        // 1.2A ปรับปรุงเคส Error โดยจับคู่ seq_no ที่มีการอนุมัติหรือตัดยอดแล้ว
         DB::statement("
             UPDATE finance_cgd_error_cases e
             JOIN (
-                SELECT r.match_key, r.seq_no, r.hn, MAX(r.id) as max_id, MAX(r.rep_no) as max_rep, MAX(r.amount_approved) as max_appr
-                FROM finance_cgd_stm_rows r
-                WHERE r.is_settled = 1 OR (r.amount_approved > 0 AND (r.error_code IS NULL OR r.error_code = ''))
-                GROUP BY r.match_key, r.seq_no, r.hn
-            ) r ON (r.match_key = e.match_key OR (e.seq_no IS NOT NULL AND e.seq_no != '' AND r.seq_no = e.seq_no) OR r.hn = e.hn)
+                SELECT seq_no, MAX(amount_approved) as max_appr
+                FROM finance_cgd_stm_rows
+                WHERE seq_no IS NOT NULL AND seq_no != ''
+                  AND (is_settled = 1 OR (amount_approved > 0 AND (error_code IS NULL OR error_code = '')))
+                GROUP BY seq_no
+            ) r ON r.seq_no = e.seq_no
             SET e.current_status = 'fixed',
                 e.current_error_code = NULL,
                 e.current_amount_approved = GREATEST(COALESCE(e.current_amount_approved, 0), r.max_appr),
                 e.last_updated_at = NOW(),
                 e.updated_at = NOW()
             WHERE e.current_status IN ('open', 'still_open')
+              AND e.seq_no IS NOT NULL AND e.seq_no != ''
+        ");
+
+        // 1.2B ปรับปรุงเคส Error โดยจับคู่ match_key ที่มี SEQ สมบูรณ์
+        DB::statement("
+            UPDATE finance_cgd_error_cases e
+            JOIN (
+                SELECT match_key, MAX(amount_approved) as max_appr
+                FROM finance_cgd_stm_rows
+                WHERE match_key IS NOT NULL AND match_key != '' AND match_key NOT LIKE '%|'
+                  AND (is_settled = 1 OR (amount_approved > 0 AND (error_code IS NULL OR error_code = '')))
+                GROUP BY match_key
+            ) r ON r.match_key = e.match_key
+            SET e.current_status = 'fixed',
+                e.current_error_code = NULL,
+                e.current_amount_approved = GREATEST(COALESCE(e.current_amount_approved, 0), r.max_appr),
+                e.last_updated_at = NOW(),
+                e.updated_at = NOW()
+            WHERE e.current_status IN ('open', 'still_open')
+              AND e.match_key IS NOT NULL AND e.match_key != '' AND e.match_key NOT LIKE '%|'
         ");
 
         // 1.3 ตัดยอดแถวใน finance_cgd_stm_rows ที่ match_key เดียวกันมีแถวที่จ่ายเงินครบแล้ว
@@ -738,6 +891,7 @@ class RcmReconcileService
                 SELECT match_key, MAX(id) as max_id, MAX(rep_no) as max_rep
                 FROM finance_cgd_stm_rows
                 WHERE amount_claim > 0 AND amount_approved >= amount_claim
+                  AND match_key IS NOT NULL AND match_key != '' AND match_key NOT LIKE '%|'
                 GROUP BY match_key
             ) r2 ON r2.match_key = r1.match_key
             SET r1.is_settled = 1,
@@ -747,6 +901,7 @@ class RcmReconcileService
                 r1.updated_at = NOW()
             WHERE r1.is_settled = 0
               AND r1.id != r2.max_id
+              AND r1.match_key IS NOT NULL AND r1.match_key != '' AND r1.match_key NOT LIKE '%|'
               AND ((r1.error_code IS NOT NULL AND r1.error_code != '') OR (r1.amount_approved < r1.amount_claim))
         ";
 

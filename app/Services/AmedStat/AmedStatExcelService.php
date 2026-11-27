@@ -65,6 +65,8 @@ class AmedStatExcelService
             'A0108' => $this->fillA0108($sheet, $data),
             'A0109' => $this->fillA0109($sheet, $data),
             'A0110' => $this->fillA0110($sheet, $data),
+            'A0113' => $this->fillA0113($sheet, $data),
+            'A0114' => $this->fillA0114($sheet, $data),
             'E0101' => $this->fillE0101($sheet, $data),
             'E0102' => $this->fillE0102($sheet, $data),
             default => null,
@@ -125,6 +127,21 @@ class AmedStatExcelService
         ])->deleteFileAfterSend(true);
     }
 
+    public function toThaiCategory(?string $code): string
+    {
+        if (! $code) {
+            return '';
+        }
+
+        $map = [
+            'g1' => 'ก1', 'g2' => 'ก2', 'g3' => 'ก3', 'g4' => 'ก4', 'g5' => 'ก5',
+            'k1' => 'ข1', 'k2' => 'ข2', 'k3' => 'ข3', 'k4' => 'ข4', 'k5' => 'ข5',
+            'c1' => 'ค1', 'c2' => 'ค2', 'c3' => 'ค3', 'c4' => 'ค4', 'c5' => 'ค5', 'c6' => 'ค6', 'c7' => 'ค7', 'c8' => 'ค8',
+        ];
+
+        return $map[$code] ?? $code;
+    }
+
     protected function fillA0101($sheet, array $data): void
     {
         $rows = $data['rows'] ?? [];
@@ -154,7 +171,7 @@ class AmedStatExcelService
         foreach ($items as $idx => $it) {
             $r = $startRow + $idx;
             $sheet->setCellValue("A{$r}", $idx + 1);
-            $sheet->setCellValue("B{$r}", $it['category'] ?? '');
+            $sheet->setCellValue("B{$r}", $this->toThaiCategory($it['category'] ?? ''));
             $sheet->setCellValue("C{$r}", $it['icd10_1'] ?? '');
             $sheet->setCellValue("D{$r}", $it['icd10_2'] ?? '');
             $sheet->setCellValue("E{$r}", (int) ($it['brought_forward'] ?? 0));
@@ -175,16 +192,16 @@ class AmedStatExcelService
         foreach ($items as $idx => $it) {
             $r = $startRow + $idx;
             $sheet->setCellValue("A{$r}", $idx + 1);
-            $sheet->setCellValue("B{$r}", $it['name'] ?? '');
-            $sheet->setCellValue("C{$r}", $it['category'] ?? '');
-            $sheet->setCellValue("D{$r}", $it['unit'] ?? '');
-            $sheet->setCellValue("E{$r}", $it['disease_name'] ?? '');
-            $sheet->setCellValue("F{$r}", $it['icd10'] ?? '');
-            $sheet->setCellValue("G{$r}", $it['law_rule'] ?? '');
-            $sheet->setCellValue("H{$r}", $it['discharge_date'] ?? '');
-            $sheet->setCellValue("I{$r}", $it['doctor1'] ?? '');
-            $sheet->setCellValue("J{$r}", $it['doctor2'] ?? '');
-            $sheet->setCellValue("K{$r}", $it['doctor3'] ?? '');
+            $sheet->setCellValue("B{$r}", $it['pname'] ?? '');
+            $sheet->setCellValue("C{$r}", $it['fname'] ?? '');
+            $sheet->setCellValue("D{$r}", $it['lname'] ?? '');
+            $sheet->setCellValue("E{$r}", $this->toThaiCategory($it['category'] ?? ''));
+            $sheet->setCellValue("F{$r}", $it['unit'] ?? '');
+            $sheet->setCellValue("G{$r}", $it['disease_name'] ?? '');
+            $sheet->setCellValue("H{$r}", $it['icd10'] ?? '');
+            $sheet->setCellValue("I{$r}", $it['law_rule'] ?? '');
+            $sheet->setCellValue("J{$r}", $it['discharge_date'] ?? '');
+            $sheet->setCellValue("K{$r}", trim(($it['doctor1'] ?? '').', '.($it['doctor2'] ?? ''), ', '));
         }
     }
 
@@ -197,15 +214,19 @@ class AmedStatExcelService
             $r = $startRow + $idx;
             $sheet->setCellValue("A{$r}", $idx + 1);
             $sheet->setCellValue("B{$r}", $it['pname'] ?? '');
-            $sheet->setCellValue("C{$r}", $it['hn'] ?? '');
-            $sheet->setCellValue("D{$r}", $it['an'] ?? '');
-            $sheet->setCellValue("E{$r}", $it['category'] ?? '');
-            $sheet->setCellValue("F{$r}", $it['unit'] ?? '');
-            $sheet->setCellValue("G{$r}", $it['age_year'] ?? 0);
-            $sheet->setCellValue("H{$r}", $it['disease_name'] ?? '');
-            $sheet->setCellValue("I{$r}", $it['icd10_1'] ?? '');
-            $sheet->setCellValue("J{$r}", $it['icd10_2'] ?? '');
-            $sheet->setCellValue("K{$r}", $it['death_date'] ?? '');
+            $sheet->setCellValue("C{$r}", $it['fname'] ?? '');
+            $sheet->setCellValue("D{$r}", $it['lname'] ?? '');
+            $sheet->setCellValue("E{$r}", $it['hn'] ?? '');
+            $sheet->setCellValue("F{$r}", $it['an'] ?? '');
+            $sheet->setCellValue("G{$r}", $this->toThaiCategory($it['category'] ?? ''));
+            $sheet->setCellValue("H{$r}", $it['unit'] ?? '');
+            $sheet->setCellValue("I{$r}", (int) ($it['age_year'] ?? 0));
+            $sheet->setCellValue("J{$r}", (int) ($it['age_month'] ?? 0));
+            $sheet->setCellValue("K{$r}", (int) ($it['age_day'] ?? 0));
+            $sheet->setCellValue("L{$r}", $it['disease_name'] ?? '');
+            $sheet->setCellValue("M{$r}", $it['icd10_1'] ?? '');
+            $sheet->setCellValue("N{$r}", $it['icd10_2'] ?? '');
+            $sheet->setCellValue("O{$r}", $it['death_date'] ?? '');
         }
     }
 
@@ -373,12 +394,47 @@ class AmedStatExcelService
 
     protected function fillE0102($sheet, array $data): void
     {
+        $rows = $data['rows'] ?? [];
+
+        $rowMap = [
+            'g1' => 5, 'g2' => 6, 'g3' => 7, 'g4' => 8, 'g5' => 9,
+            'k1' => 11, 'k2' => 12, 'k3' => 13, 'k4' => 14, 'k5' => 15,
+            'c1' => 17, 'c2' => 18, 'c3' => 19, 'c4' => 20, 'c5' => 21, 'c6' => 22, 'c7' => 23, 'c8' => 24,
+        ];
+
+        foreach ($rowMap as $k => $rowNum) {
+            $item = $rows[$k] ?? [];
+            $sheet->setCellValue("C{$rowNum}", (int) ($item['patients'] ?? 0));
+        }
+    }
+
+    protected function fillA0113($sheet, array $data): void
+    {
         $items = $data['items'] ?? [];
-        $startRow = 5;
+        $startRow = 6;
 
         foreach ($items as $idx => $it) {
-            $r = $startRow + $idx;
+            $r = $it['row'] ?? ($startRow + $idx);
+            if ($r > 77) {
+                break;
+            }
             $sheet->setCellValue("C{$r}", (int) ($it['visits'] ?? 0));
+        }
+    }
+
+    protected function fillA0114($sheet, array $data): void
+    {
+        $items = $data['items'] ?? [];
+        $startRow = 7;
+
+        foreach ($items as $idx => $it) {
+            $r = $it['row'] ?? ($startRow + $idx);
+            if ($r > 20) {
+                break;
+            }
+            $sheet->setCellValue("C{$r}", (int) ($it['patients'] ?? 0));
+            $sheet->setCellValue("D{$r}", (int) ($it['beds_official'] ?? 0));
+            $sheet->setCellValue("E{$r}", (int) ($it['beds_actual'] ?? 0));
         }
     }
 }

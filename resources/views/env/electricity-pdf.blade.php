@@ -50,13 +50,18 @@
     </style>
 </head>
 <body>
-    <h1>รายงานการใช้ไฟฟ้า แยกตามแผนก</h1>
-    <div class="sub">
-        ปี {{ $year + 543 }}
-        @if ($monthLabel) · เดือน{{ $monthLabel }} @endif
-        @if ($departmentName) · แผนก {{ $departmentName }} @endif
-        · ศูนย์พัฒนาคุณภาพ · ENV
-    </div>
+    @php
+        $elSub = 'ปี '.($year + 543)
+            .($monthLabel ? ' · เดือน'.$monthLabel : '')
+            .($departmentName ? ' · แผนก '.$departmentName : '')
+            .' · ศูนย์พัฒนาคุณภาพ · ENV';
+    @endphp
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานการใช้ไฟฟ้า แยกตามแผนก',
+        'accentColor' => '#0f766e',
+        'titleColor' => '#0f172a',
+        'subtitle' => e($elSub),
+    ])
 
     <table class="meta">
         <tr>

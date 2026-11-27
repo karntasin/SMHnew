@@ -151,4 +151,17 @@ return [
 
         return $map;
     })(),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Security Audit (cloudflare/security-audit-skill integration)
+    |--------------------------------------------------------------------------
+    */
+    'audit' => [
+        'schedule_enabled' => filter_var(env('FIREWALL_AUDIT_SCHEDULE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'notify_chat' => filter_var(env('FIREWALL_AUDIT_NOTIFY_CHAT', true), FILTER_VALIDATE_BOOLEAN),
+        'ingest_token' => (string) env('FIREWALL_AUDIT_INGEST_TOKEN', ''),
+        'skill_dir' => env('FIREWALL_AUDIT_SKILL_DIR'),
+        'local_skill_output_dir' => env('FIREWALL_AUDIT_OUTPUT_DIR'),
+    ],
 ];

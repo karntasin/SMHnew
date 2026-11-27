@@ -15,6 +15,7 @@ import {
     MessageSquare, CheckCircle, XCircle, Send, CheckCheck
 } from 'lucide-react';
 import { storageUrl } from '@/lib/asset';
+import OfficialMemoDialog from './components/OfficialMemoDialog';
 
 interface DepartmentItem {
     id: number;
@@ -53,6 +54,7 @@ interface DirectorReviewProps {
 }
 
 export default function DirectorReview({ document, pendingAction, departments = [], userSignatures }: DirectorReviewProps) {
+    const [isMemoOpen, setIsMemoOpen] = useState(false);
     const { data, setData, post, processing } = useForm({
         status: 'approved',
         comment: '',
@@ -93,7 +95,17 @@ export default function DirectorReview({ document, pendingAction, departments = 
 
             <div className="p-6 max-w-5xl mx-auto space-y-6">
                 <div className="flex flex-wrap justify-between items-center gap-4">
-                    <BackButton fallbackUrl={route('documents.director.index')} label="กลับกล่องงาน" />
+                    <div className="flex items-center gap-2">
+                        <BackButton fallbackUrl={route('documents.director.index')} label="กลับกล่องงาน" />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setIsMemoOpen(true)}
+                            className="rounded-xl border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100"
+                        >
+                            <FileText className="mr-1.5 h-4 w-4 text-violet-600" /> ดูตัวอย่างบันทึกข้อความ
+                        </Button>
+                    </div>
                     <Badge className="bg-amber-100 text-amber-800 text-sm py-1 px-3">
                         รอผู้อำนวยการพิจารณาและลงนาม
                     </Badge>
@@ -248,7 +260,7 @@ export default function DirectorReview({ document, pendingAction, departments = 
                                             })}
                                         </div>
 
-                                        {data.assigned_department_ids.length > 0 && (
+                                        {data.assigned_department_ids.length > 0 ? (
                                             <div className="flex items-center gap-2 pt-1">
                                                 <Checkbox
                                                     id="auto_forward"
@@ -258,6 +270,10 @@ export default function DirectorReview({ document, pendingAction, departments = 
                                                 <Label htmlFor="auto_forward" className="text-xs text-sky-950 font-medium cursor-pointer">
                                                     ส่งต่อไปยังแผนกที่เลือกทันทีหลังกดลงนาม (Auto-Forward)
                                                 </Label>
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center gap-2 pt-1 text-xs text-amber-800 bg-amber-50/90 p-2.5 rounded-xl border border-amber-200">
+                                                <span>💡 <strong>ไม่ได้เลือกแผนก:</strong> เมื่อกดลงนาม ระบบจะส่งหนังสือพร้อมข้อสั่งการกลับไปยังผู้ส่ง ({pendingAction.sender?.name || 'ต้นเรื่อง'}) โดยอัตโนมัติ</span>
                                             </div>
                                         )}
                                     </div>
@@ -307,6 +323,14 @@ export default function DirectorReview({ document, pendingAction, departments = 
                         )}
 
                         <div className="flex justify-end gap-3 pt-3 border-t">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setIsMemoOpen(true)}
+                                className="rounded-xl border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100"
+                            >
+                                <FileText className="mr-2 h-4 w-4 text-violet-600" /> ดูตัวอย่างบันทึกข้อความ
+                            </Button>
                             <Link href={route('documents.director.index')}>
                                 <Button variant="outline" type="button" className="rounded-xl">ยกเลิก</Button>
                             </Link>
@@ -326,6 +350,20 @@ export default function DirectorReview({ document, pendingAction, departments = 
                     </CardContent>
                 </Card>
             </div>
+
+            {/* Dialog แบบฟอร์มบันทึกข้อความภายใน */}
+            <OfficialMemoDialog
+                open={isMemoOpen}
+                onOpenChange={setIsMemoOpen}
+                document={document}
+                senderInfo={{
+                    name: pendingAction.sender?.name || document.creator?.name || 'เจ้าหน้าที่',
+                    position: (pendingAction.sender as any)?.position || 'เจ้าหน้าที่',
+                    submitted_at: pendingAction.created_at,
+                }}
+                overrideComment={data.comment}
+                overrideStatus={data.status}
+            />
         </AppLayout>
     );
 }

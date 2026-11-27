@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import RcmLayout from './RcmLayout';
 import { router, Link } from '@inertiajs/react';
 import { ThaiDateRangePicker } from '@/components/date-range-picker';
@@ -362,6 +362,11 @@ export default function Reconciliation({
     const [settling, setSettling] = useState(false);
     const [settleMessage, setSettleMessage] = useState<string | null>(null);
 
+    // C-Deny Search & Filter States
+    const [cDenySearch, setCDenySearch] = useState('');
+    const [cDenyPatientResults, setCDenyPatientResults] = useState<any[]>([]);
+    const [isSearchingCDeny, setIsSearchingCDeny] = useState(false);
+
     // Auto-Sync states
     const [autoSyncing, setAutoSyncing] = useState(false);
     const [autoSyncMessage, setAutoSyncMessage] = useState<string | null>(null);
@@ -609,6 +614,54 @@ export default function Reconciliation({
             return matchHn || matchName || matchRep || matchSettleRep || matchSeq;
         }
         return true;
+    });
+
+    // Debounced Search for C-Deny Patients (HN, PID, Patient Name, Error Code, Rep No, Tran ID)
+    useEffect(() => {
+        if (!cDenySearch.trim() || cDenySearch.trim().length < 2) {
+            setCDenyPatientResults([]);
+            setIsSearchingCDeny(false);
+            return;
+        }
+
+        const timer = setTimeout(async () => {
+            setIsSearchingCDeny(true);
+            try {
+                const params = new URLSearchParams();
+                params.set('search', cDenySearch.trim());
+                if (datePreset) params.set('date_preset', datePreset);
+                if (startDate) params.set('start_date', startDate);
+                if (endDate) params.set('end_date', endDate);
+                if (schemeFilter) params.set('scheme', schemeFilter);
+
+                const url = typeof route === 'function'
+                    ? route('rcm.reconcile.c-deny-search')
+                    : '/rcm/reconcile/c-deny-search';
+
+                const res = await fetch(`${url}?${params.toString()}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    setCDenyPatientResults(data.patients || []);
+                }
+            } catch (err) {
+                console.error('Error searching C-Deny patients:', err);
+            } finally {
+                setIsSearchingCDeny(false);
+            }
+        }, 350);
+
+        return () => clearTimeout(timer);
+    }, [cDenySearch, schemeFilter, datePreset, startDate, endDate]);
+
+    // Local filter for Top 20 C-Deny summary table
+    const filteredTopCDeny = summary.top_c_deny.filter((cd) => {
+        if (!cDenySearch.trim()) return true;
+        const q = cDenySearch.trim().toLowerCase().replace(/^[Cc]/, '');
+        return (
+            cd.code.toLowerCase().includes(q) ||
+            cd.title.toLowerCase().includes(q) ||
+            (cd.solution && cd.solution.toLowerCase().includes(q))
+        );
     });
 
     const handlePresetChange = (preset: string) => {
@@ -1587,6 +1640,153 @@ export default function Reconciliation({
                         </div>
                     </div>
 
+                    {/* Fast Patient & Error Code Search Bar */}
+                    <div className="mb-6 p-4 bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-slate-50 border border-amber-200/80 rounded-2xl">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                            <div>
+                                <h4 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                    <Search className="w-4 h-4 text-amber-600" /> ค้นหาผู้ป่วยที่ติด C-Deny หรือค้นหารหัส C แบบเจาะจง
+                                </h4>
+                                <p className="text-xs text-slate-500">
+                                    พิมพ์ HN (เช่น 000003256, 560003359), เลขบัตร ปชช., ชื่อผู้ป่วย, หรือรหัส C (เช่น C565, 307, 808) เพื่อตรวจหาประวัติข้อผิดพลาดทันที
+                                </p>
+                            </div>
+                            <div className="relative w-full md:w-96">
+                                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                <input
+                                    type="text"
+                                    value={cDenySearch}
+                                    onChange={(e) => setCDenySearch(e.target.value)}
+                                    placeholder="ค้นหาด่วน HN, ชื่อผู้ป่วย หรือรหัส C..."
+                                    className="w-full pl-10 pr-9 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition shadow-2xs font-medium"
+                                />
+                                {isSearchingCDeny ? (
+                                    <Loader2 className="w-4 h-4 text-amber-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                                ) : cDenySearch ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setCDenySearch('');
+                                            setCDenyPatientResults([]);
+                                        }}
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                ) : null}
+                            </div>
+                        </div>
+
+                        {/* Patient Search Results Cards */}
+                        {cDenySearch.trim().length >= 2 && (
+                            <div className="mt-4 pt-4 border-t border-amber-200/60">
+                                {isSearchingCDeny ? (
+                                    <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                                        <Loader2 className="w-4 h-4 text-amber-600 animate-spin" /> กำลังค้นหาข้อมูลผู้ป่วยติด C...
+                                    </div>
+                                ) : cDenyPatientResults.length > 0 ? (
+                                    <div>
+                                        <div className="text-xs font-bold text-slate-700 mb-2.5 flex items-center justify-between">
+                                            <span>
+                                                ผลการค้นหาผู้ป่วยติด C (พบ {cDenyPatientResults.length} รายการ):
+                                            </span>
+                                            <span className="text-[11px] text-slate-500 font-normal">
+                                                คลิก &ldquo;ดูเคสทั้งหมด&rdquo; เพื่อเปิดรายละเอียดของรหัส C นั้นๆ
+                                            </span>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                            {cDenyPatientResults.map((pt) => (
+                                                <div
+                                                    key={pt.id}
+                                                    className={`p-3.5 rounded-xl border transition shadow-2xs ${
+                                                        pt.is_settled
+                                                            ? 'bg-emerald-50/70 border-emerald-200'
+                                                            : 'bg-white border-rose-200 hover:border-rose-300'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div>
+                                                            <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                                                                <span className="font-mono">{pt.hn}</span>
+                                                                <span className="text-slate-600 font-medium">({pt.patient_name})</span>
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500 mt-0.5">
+                                                                วันที่รับบริการ: {pt.visit_date_thai || pt.visit_date}
+                                                            </div>
+                                                        </div>
+                                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                                            pt.is_settled
+                                                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                                                : 'bg-rose-100 text-rose-800 border border-rose-300 animate-pulse'
+                                                        }`}>
+                                                            {pt.is_settled ? '✅ ได้รับชดเชยแล้ว' : '⚠️ ยังรอแก้ไข'}
+                                                        </span>
+                                                    </div>
+
+                                                    {/* Error Code Badges & Details */}
+                                                    <div className="mt-2.5 space-y-1.5">
+                                                        {pt.error_codes_info && pt.error_codes_info.length > 0 ? (
+                                                            pt.error_codes_info.map((err: any, i: number) => (
+                                                                <div key={i} className="p-2 bg-rose-50/80 border border-rose-200 rounded-lg text-[11px]">
+                                                                    <div className="flex items-center justify-between">
+                                                                        <span className="font-mono font-bold text-rose-700 bg-white px-1.5 py-0.2 rounded border border-rose-200">
+                                                                            C{err.code}
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => openCDenyCases(err.code)}
+                                                                            className="text-[10px] text-rose-600 hover:text-rose-800 font-bold underline inline-flex items-center gap-0.5 cursor-pointer"
+                                                                        >
+                                                                            ดูเคสทั้งหมด <ArrowUpRight className="w-3 h-3" />
+                                                                        </button>
+                                                                    </div>
+                                                                    <div className="text-slate-700 font-medium mt-1">
+                                                                        {err.title}
+                                                                    </div>
+                                                                    {err.solution && (
+                                                                        <div className="text-slate-500 text-[10px] mt-0.5">
+                                                                            💡 {err.solution}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            ))
+                                                        ) : (
+                                                            <div className="font-mono font-bold text-rose-700 text-xs">
+                                                                รหัส: C{pt.error_code}
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Financial Info */}
+                                                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                                        <div className="text-slate-500">
+                                                            REP: <span className="font-mono font-medium text-slate-700">{pt.orig_rep_no}</span>
+                                                            {pt.settling_rep_no && (
+                                                                <span className="text-emerald-700 font-medium ml-1">
+                                                                    → {pt.settling_rep_no}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <span className="text-slate-500">ส่วนต่าง: </span>
+                                                            <span className="font-mono font-bold text-rose-600">
+                                                                {formatMoney(pt.shortfall)} ฿
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="py-4 text-center text-xs text-slate-500">
+                                        ไม่พบข้อมูลผู้ป่วยที่ติด C-Deny หรือ Error ตรงกับคำค้นหา &ldquo;{cDenySearch}&rdquo; ในช่วงเวลาและสิทธิที่เลือก
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                             <thead>
@@ -1602,18 +1802,22 @@ export default function Reconciliation({
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {summary.top_c_deny.length === 0 && (
+                                {filteredTopCDeny.length === 0 && (
                                     <tr>
                                         <td colSpan={8} className="py-12 text-center text-slate-400">
                                             <div className="flex flex-col items-center justify-center gap-2">
                                                 <CheckCircle2 className="w-8 h-8 text-emerald-500 opacity-60" />
-                                                <p className="font-semibold text-slate-600">ไม่พบรายการติด C ในสิทธิและช่วงเวลาที่เลือก</p>
+                                                <p className="font-semibold text-slate-600">
+                                                    {cDenySearch.trim()
+                                                        ? `ไม่พบรหัส C ที่ตรงกับคำค้นหา "${cDenySearch}"`
+                                                        : 'ไม่พบรายการติด C ในสิทธิและช่วงเวลาที่เลือก'}
+                                                </p>
                                                 <p className="text-[11px] text-slate-400">ระบบไม่พบข้อผิดพลาดหรือได้รับการชดเชยครบถ้วนแล้ว</p>
                                             </div>
                                         </td>
                                     </tr>
                                 )}
-                                {summary.top_c_deny.map((cd) => (
+                                {filteredTopCDeny.map((cd) => (
                                     <tr key={cd.code} className="hover:bg-slate-50/80 transition">
                                         <td className="py-3 px-4">
                                             <button

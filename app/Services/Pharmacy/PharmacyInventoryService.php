@@ -1507,6 +1507,8 @@ class PharmacyInventoryService
         };
 
         return ($flag ? (clone $query)->where($flag, true)->first() : null)
+            ?? (clone $query)->where('name', $item->baseUnitName())->where('factor_to_base', 1)->first()
+            ?? (clone $query)->where('name', $item->baseUnitName())->first()
             ?? (clone $query)->where('factor_to_base', 1)->first()
             ?? $this->ensureBaseUnit($item);
     }

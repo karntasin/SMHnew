@@ -8,6 +8,7 @@ use App\Models\Hosxp\OpdScreen;
 use App\Models\Hosxp\Patient;
 use App\Models\Hosxp\Pttype;
 use App\Models\Hosxp\Ward;
+use App\Models\IpdAdmissionNote;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,8 +35,8 @@ class IpdHosxpService
             $conn = DB::connection('hosxp');
             $term = trim($term);
 
-            // กรณีเลือกแท็บผู้ป่วยในกำลัง Admit โดยเฉพาะ (กรองเฉพาะผู้ป่วยที่มี AN แล้ว และยังไม่จำหน่าย)
-            if ($filter === 'ipd') {
+            // กรณีเลือกแท็บผู้ป่วยในกำลัง Admit ('ipd') หรือผู้ป่วยจำหน่ายแล้ว ('discharged')
+            if (in_array($filter, ['ipd', 'discharged'], true)) {
                 $query = $conn->table('ipt as i')
                     ->join('patient as p', 'p.hn', '=', 'i.hn')
                     ->leftJoin('ward as w', 'w.ward', '=', 'i.ward')
@@ -43,10 +44,15 @@ class IpdHosxpService
                     ->leftJoin('ovst as o', 'o.an', '=', 'i.an')
                     ->leftJoin('kskdepartment as k', 'k.depcode', '=', 'o.main_dep')
                     ->whereNotNull('i.an')
-                    ->where('i.an', '<>', '')
-                    ->where(function ($q) {
+                    ->where('i.an', '<>', '');
+
+                if ($filter === 'ipd') {
+                    $query->where(function ($q) {
                         $q->whereNull('i.dchdate')->orWhere('i.dchdate', '0000-00-00');
                     });
+                } else {
+                    $query->whereNotNull('i.dchdate')->where('i.dchdate', '<>', '0000-00-00');
+                }
 
                 if ($term !== '') {
                     if (ctype_digit($term)) {
@@ -66,13 +72,14 @@ class IpdHosxpService
                     }
                 }
 
-                $rows = $query->select([
+                $query->select([
                     'i.an',
                     'i.hn',
                     'i.vn',
                     'i.regdate',
                     'i.regtime',
                     'i.dchdate',
+                    'i.dchtime',
                     'i.ward',
                     'w.name as ward_name',
                     'pt.name as pttype_name',
@@ -85,11 +92,15 @@ class IpdHosxpService
                     'p.lname',
                     'p.sex',
                     'p.birthday',
-                ])
-                ->orderByDesc('i.regdate')
-                ->orderByDesc('i.regtime')
-                ->limit($limit)
-                ->get();
+                ]);
+
+                if ($filter === 'discharged') {
+                    $query->orderByDesc('i.dchdate')->orderByDesc('i.dchtime');
+                } else {
+                    $query->orderByDesc('i.regdate')->orderByDesc('i.regtime');
+                }
+
+                $rows = $query->limit($limit)->get();
             } else {
                 // ค้นหาจาก ovst เป็นหลัก เพื่อให้ครอบคลุมทั้งผู้ป่วยนอก/ฉุกเฉินที่มาวันนี้ และเคสที่กำลังจะ Admit
                 $query = $conn->table('ovst as o')
@@ -143,6 +154,7 @@ class IpdHosxpService
                     'i.ward',
                     'w.name as ward_name',
                     'i.dchdate',
+                    'i.dchtime',
                     'i.regdate',
                     'i.regtime',
                 ])
@@ -185,6 +197,9 @@ class IpdHosxpService
                     'admit_date' => $this->formatThaiDate($row->regdate ?: $row->vstdate),
                     'admit_date_raw' => $row->regdate ?: $row->vstdate,
                     'admit_time' => $row->regtime ? substr($row->regtime, 0, 5) : ($row->vsttime ? substr($row->vsttime, 0, 5) : ''),
+                    'dc_date' => $isDischarged ? $this->formatThaiDate($row->dchdate) : '',
+                    'dc_time' => ($isDischarged && !empty($row->dchtime)) ? substr((string) $row->dchtime, 0, 5) : '',
+                    'is_discharged' => $isDischarged,
                     'status' => $status,
                 ];
             })->all();
@@ -646,6 +661,700 @@ class IpdHosxpService
     }
 
     /**
+     * ดึงข้อมูลผู้ป่วยในและสรุปการจำหน่าย (Discharge Summary) จาก HOSxP (Read-Only)
+     * รองรับ AN, VN หรือ HN พร้อมดึงสังกัด (patient_regiment), Final Dx, Lab, หัตถการ และ Home Medication
+     *
+     * @param string $anOrVnOrHn AN, VN หรือ HN
+     * @return array<string, mixed>|null
+     */
+    public function getDischargeSummaryPrefill(string $anOrVnOrHn): ?array
+    {
+        try {
+            $conn = DB::connection('hosxp');
+            $identifier = trim($anOrVnOrHn);
+            if ($identifier === '') {
+                return null;
+            }
+
+            $ipt = $conn->table('ipt as i')->where('i.an', $identifier)->first()
+                ?: $conn->table('ipt as i')->where('i.vn', $identifier)->first();
+
+            $ovst = null;
+            if (! $ipt) {
+                $ovst = $conn->table('ovst as o')->where('o.vn', $identifier)->first();
+                if ($ovst && ! empty($ovst->an)) {
+                    $ipt = $conn->table('ipt as i')->where('i.an', $ovst->an)->first();
+                }
+            }
+
+            if (! $ipt && ! $ovst) {
+                $paddedHn = str_pad($identifier, 9, '0', STR_PAD_LEFT);
+                $ipt = $conn->table('ipt as i')
+                    ->where(function ($q) use ($identifier, $paddedHn) {
+                        $q->where('i.hn', $identifier)->orWhere('i.hn', $paddedHn);
+                    })
+                    ->orderByDesc('i.regdate')
+                    ->orderByDesc('i.regtime')
+                    ->first();
+
+                if (! $ipt) {
+                    $ovst = $conn->table('ovst as o')
+                        ->where(function ($q) use ($identifier, $paddedHn) {
+                            $q->where('o.hn', $identifier)->orWhere('o.hn', $paddedHn);
+                        })
+                        ->orderByDesc('o.vstdate')
+                        ->orderByDesc('o.vsttime')
+                        ->first();
+                }
+            }
+
+            if ($ipt && ! $ovst) {
+                if (! empty($ipt->an)) {
+                    $ovst = $conn->table('ovst as o')->where('o.an', $ipt->an)->first();
+                }
+                if (! $ovst && ! empty($ipt->vn)) {
+                    $ovst = $conn->table('ovst as o')->where('o.vn', $ipt->vn)->first();
+                }
+            }
+
+            if (! $ipt && ! $ovst) {
+                return null;
+            }
+
+            $an = (string) ($ipt?->an ?: ($ovst?->an ?: ''));
+            $hn = (string) ($ipt?->hn ?: $ovst?->hn);
+            $vn = (string) ($ipt?->vn ?: ($ovst?->vn ?: ''));
+            $admitRaw = $ipt?->regdate ?: $ovst?->vstdate;
+            $admitTime = $ipt?->regtime ?: $ovst?->vsttime;
+            $hasDch = ! empty($ipt?->dchdate) && $ipt->dchdate !== '0000-00-00';
+
+            $patient = $conn->table('patient')->where('hn', $hn)->first();
+            $fullName = trim(($patient?->pname ?? '') . ($patient?->fname ?? '') . ' ' . ($patient?->lname ?? ''));
+            $gender = ($patient?->sex === '1') ? 'ชาย' : (($patient?->sex === '2') ? 'หญิง' : ($patient?->sex ?: ''));
+            $age = $this->calculateAge($patient?->birthday, $admitRaw);
+
+            // สังกัด (patient_regiment)
+            $affiliation = '';
+            if (Schema::connection('hosxp')->hasTable('patient_regiment')) {
+                $paddedHn = str_pad($hn, 9, '0', STR_PAD_LEFT);
+                $reg = $conn->table('patient_regiment')
+                    ->where(function ($q) use ($hn, $paddedHn) {
+                        $q->where('hn', $hn)->orWhere('hn', $paddedHn);
+                    })
+                    ->first();
+                if ($reg) {
+                    $parts = array_filter([
+                        trim((string) ($reg->main_regiment ?? '')),
+                        trim((string) ($reg->sub_regiment ?? '')),
+                    ], fn ($v) => $v !== '');
+                    $affiliation = implode(' ', $parts);
+                }
+            }
+
+            // หอผู้ป่วย / แผนก / สิทธิ
+            $wardName = '';
+            if ($ipt?->ward) {
+                $wardName = $conn->table('ward')->where('ward', $ipt->ward)->value('name') ?? $ipt->ward;
+            }
+            if (! $wardName && $ovst?->main_dep) {
+                $wardName = $conn->table('kskdepartment')->where('depcode', $ovst->main_dep)->value('department') ?? $ovst->main_dep;
+            }
+
+            $pttypeCode = $ipt?->pttype ?: ($ovst?->pttype ?: null);
+            $pttypeName = $pttypeCode
+                ? ($conn->table('pttype')->where('pttype', $pttypeCode)->value('name') ?? $pttypeCode)
+                : '';
+
+            // สถานะ & ประเภทการจำหน่าย
+            $dcStatus = '';
+            if (! empty($ipt?->dchstts) && Schema::connection('hosxp')->hasTable('dchstts')) {
+                $dcStatus = trim((string) ($conn->table('dchstts')->where('dchstts', $ipt->dchstts)->value('name') ?? ''));
+            }
+            $dcType = '';
+            if (! empty($ipt?->dchtype) && Schema::connection('hosxp')->hasTable('dchtype')) {
+                $dcType = trim((string) ($conn->table('dchtype')->where('dchtype', $ipt->dchtype)->value('name') ?? ''));
+            }
+
+            // แพทย์ผู้รักษา / จำหน่าย
+            $doctorName = '';
+            $doctorLicense = '';
+            $docCode = $ipt?->dch_doctor ?: ($ipt?->incharge_doctor ?: ($ipt?->admdoctor ?: ($ovst?->doctor ?: null)));
+            if ($docCode) {
+                $docRow = $conn->table('doctor')->where('code', $docCode)->first();
+                $doctorName = trim((string) ($docRow?->name ?? ''));
+                $doctorLicense = trim((string) ($docRow?->licenseno ?? ''));
+            }
+
+            // Cause of admission (ดึงจาก Admission Note เดิมใน app_db ถ้ามี หรือจาก opdscreen.cc / ipt.prediag)
+            $causeLines = [];
+            if ($an !== '') {
+                $admNote = IpdAdmissionNote::where('an', $an)->latest('id')->first();
+                if ($admNote && ! empty($admNote->form_data['chief_complaint'])) {
+                    $causeLines[] = trim((string) $admNote->form_data['chief_complaint']);
+                }
+            }
+            if (empty($causeLines)) {
+                $screen = $vn !== '' ? $conn->table('opdscreen')->where('vn', $vn)->first() : null;
+                if (! empty($screen?->cc)) {
+                    $causeLines[] = trim((string) $screen->cc);
+                }
+                if (! empty($ipt?->prediag) && ! in_array(trim($ipt->prediag), $causeLines, true)) {
+                    $causeLines[] = trim((string) $ipt->prediag);
+                }
+            }
+
+            // Final Diagnosis (iptdiag + icd101)
+            $finalDiagLines = [];
+            if ($an !== '' && Schema::connection('hosxp')->hasTable('iptdiag')) {
+                $diags = $conn->table('iptdiag as d')
+                    ->leftJoin('icd101 as icd', 'icd.code', '=', 'd.icd10')
+                    ->where('d.an', $an)
+                    ->orderBy('d.diagtype')
+                    ->select(['d.icd10', 'd.diagtype', 'icd.name as icd_name', 'icd.tname as icd_tname'])
+                    ->get();
+
+                $diagTypeLabels = [
+                    '1' => 'Principal Dx',
+                    '2' => 'Comorbidity',
+                    '3' => 'Complication',
+                    '4' => 'Other',
+                    '5' => 'External Cause',
+                ];
+                foreach ($diags as $d) {
+                    $name = trim((string) ($d->icd_name ?: ($d->icd_tname ?: $d->icd10)));
+                    $prefix = $diagTypeLabels[(string) $d->diagtype] ?? 'Dx';
+                    $codePart = $d->icd10 ? "[{$d->icd10}] " : '';
+                    $finalDiagLines[] = "{$prefix}: {$codePart}{$name}";
+                }
+            }
+            if (empty($finalDiagLines) && ! empty($ipt?->provision_dx)) {
+                $finalDiagLines[] = trim((string) $ipt->provision_dx);
+            }
+
+            // Investigation (Lab results)
+            $labLines = [];
+            try {
+                if (Schema::connection('hosxp')->hasTable('lab_head') && Schema::connection('hosxp')->hasTable('lab_order')) {
+                    $labOrders = $conn->table('lab_head as lh')
+                        ->join('lab_order as lo', 'lo.lab_order_number', '=', 'lh.lab_order_number')
+                        ->leftJoin('lab_items as li', 'li.lab_items_code', '=', 'lo.lab_items_code')
+                        ->where(function ($q) use ($vn, $an) {
+                            if ($vn !== '') {
+                                $q->where('lh.vn', $vn);
+                            }
+                            if ($an !== '') {
+                                $q->orWhere('lh.vn', $an);
+                            }
+                        })
+                        ->whereNotNull('lo.lab_order_result')
+                        ->where('lo.lab_order_result', '<>', '')
+                        ->select(['li.lab_items_name', 'li.lab_items_unit', 'lo.lab_order_result'])
+                        ->limit(25)
+                        ->get();
+
+                    foreach ($labOrders as $lo) {
+                        $item = trim((string) ($lo->lab_items_name ?: 'Lab'));
+                        $res = trim((string) $lo->lab_order_result);
+                        $unit = trim((string) ($lo->lab_items_unit ?? ''));
+                        $labLines[] = trim("{$item}: {$res} {$unit}");
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('IpdHosxpService discharge lab fetch warning: ' . $e->getMessage());
+            }
+
+            // Treatment (Operations / Procedures from iptoprt)
+            $treatmentLines = [];
+            try {
+                if ($an !== '' && Schema::connection('hosxp')->hasTable('iptoprt')) {
+                    $hasIcd9 = Schema::connection('hosxp')->hasTable('icd9cm1');
+                    $opQuery = $conn->table('iptoprt as op')->where('op.an', $an);
+                    if ($hasIcd9) {
+                        $opQuery->leftJoin('icd9cm1 as i9', 'i9.code', '=', 'op.icd9')
+                            ->select(['op.icd9', 'op.opdate', 'op.oper_note_text', 'i9.name as icd9_name']);
+                    } else {
+                        $opQuery->select(['op.icd9', 'op.opdate', 'op.oper_note_text']);
+                    }
+                    foreach ($opQuery->orderBy('op.opdate')->limit(15)->get() as $op) {
+                        $opDesc = trim((string) ($op->oper_note_text ?: ($op->icd9_name ?? $op->icd9)));
+                        if ($opDesc !== '') {
+                            $dateTag = ! empty($op->opdate) ? ' (' . $this->formatThaiDate($op->opdate) . ')' : '';
+                            $treatmentLines[] = "• " . ($op->icd9 ? "[{$op->icd9}] " : '') . $opDesc . $dateTag;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('IpdHosxpService discharge iptoprt fetch warning: ' . $e->getMessage());
+            }
+
+            // Home Medication (opitemrece item_type='H' or ipt_order_no order_type IN ('Hme','Hmc'))
+            $homeMedLines = [];
+            try {
+                if ($an !== '' && Schema::connection('hosxp')->hasTable('opitemrece')) {
+                    $hasOrderNo = Schema::connection('hosxp')->hasTable('ipt_order_no');
+                    $medQuery = $conn->table('opitemrece as oi')
+                        ->leftJoin('drugitems as d', 'd.icode', '=', 'oi.icode')
+                        ->leftJoin('drugusage as du', 'du.drugusage', '=', 'oi.drugusage')
+                        ->where('oi.an', $an)
+                        ->whereNotNull('d.name');
+
+                    if ($hasOrderNo) {
+                        $medQuery->leftJoin('ipt_order_no as ion', function ($join) {
+                            $join->on('ion.order_no', '=', 'oi.order_no')
+                                ->on('ion.an', '=', 'oi.an');
+                        })->where(function ($q) {
+                            $q->where('oi.item_type', 'H')
+                              ->orWhereIn('ion.order_type', ['Hme', 'Hmc']);
+                        });
+                    } else {
+                        $medQuery->where('oi.item_type', 'H');
+                    }
+
+                    $meds = $medQuery->select([
+                        'd.name as drug_name',
+                        'd.strength',
+                        'd.units',
+                        'oi.qty',
+                        'du.shortlist',
+                        'du.name1',
+                        'du.name2',
+                    ])->orderByDesc('oi.rxdate')->limit(30)->get();
+
+                    foreach ($meds as $m) {
+                        $drugLabel = trim(
+                            ($m->drug_name ?? '') .
+                            (! empty($m->strength) ? " {$m->strength}" : '')
+                        );
+                        $usage = trim((string) ($m->shortlist ?: trim(($m->name1 ?? '') . ' ' . ($m->name2 ?? ''))));
+                        $qtyStr = $m->qty ? "จำนวน {$m->qty}" . (! empty($m->units) ? " {$m->units}" : '') : '';
+                        $line = "• {$drugLabel}";
+                        if ($qtyStr !== '') {
+                            $line .= " — {$qtyStr}";
+                        }
+                        if ($usage !== '') {
+                            $line .= " ({$usage})";
+                        }
+                        if (! in_array($line, $homeMedLines, true)) {
+                            $homeMedLines[] = $line;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('IpdHosxpService discharge home med fetch warning: ' . $e->getMessage());
+            }
+
+            $resultParts = array_filter([$dcStatus, $dcType], fn ($v) => $v !== '');
+
+            return [
+                'hospital_name' => config('department_data.hospital_name', 'โรงพยาบาลค่ายสุรสิงหนาท'),
+                'hn' => $hn,
+                'an' => $an,
+                'vn' => $vn,
+                'patient_name' => $fullName,
+                'age' => $age,
+                'gender' => $gender,
+                'affiliation' => $affiliation,
+                'ward' => $wardName,
+                'pttype' => $pttypeName,
+                'admit_date' => $this->formatThaiDate($admitRaw),
+                'admit_time' => $admitTime ? substr((string) $admitTime, 0, 5) : '',
+                'dc_date' => $hasDch ? $this->formatThaiDate($ipt->dchdate) : $this->formatThaiDate(Carbon::today()->toDateString()),
+                'dc_time' => ($hasDch && ! empty($ipt->dchtime)) ? substr((string) $ipt->dchtime, 0, 5) : '',
+                'dc_status' => $dcStatus,
+                'dc_type' => $dcType,
+                'cause_of_admission' => implode("\n", $causeLines),
+                'final_diag' => implode("\n", $finalDiagLines),
+                'investigation' => implode("\n", $labLines),
+                'treatment' => implode("\n", $treatmentLines),
+                'result' => implode(' — ', $resultParts),
+                'rehabilitation_empowerment' => '',
+                'home_medication' => implode("\n", $homeMedLines),
+                'doctor_name' => $doctorName,
+                'doctor_license' => $doctorLicense,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('IpdHosxpService getDischargeSummaryPrefill error: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * ดึงข้อมูลผู้ป่วยในสำหรับแบบฟอร์ม Admit Summary (แบบ รง. 501 / In-Patient Summary) จาก HOSxP (Read-Only)
+     * รองรับ AN, VN หรือ HN พร้อมดึงข้อมูลครบถ้วนช่อง 1-26
+     *
+     * @param string $anOrVnOrHn
+     * @return array<string, mixed>|null
+     */
+    public function getInpatientSummaryPrefill(string $anOrVnOrHn): ?array
+    {
+        try {
+            $conn = DB::connection('hosxp');
+            $identifier = trim($anOrVnOrHn);
+            if ($identifier === '') {
+                return null;
+            }
+
+            $ipt = $conn->table('ipt as i')->where('i.an', $identifier)->first()
+                ?: $conn->table('ipt as i')->where('i.vn', $identifier)->first();
+
+            $ovst = null;
+            if (! $ipt) {
+                $ovst = $conn->table('ovst as o')->where('o.vn', $identifier)->first();
+                if ($ovst && ! empty($ovst->an)) {
+                    $ipt = $conn->table('ipt as i')->where('i.an', $ovst->an)->first();
+                }
+            }
+
+            if (! $ipt && ! $ovst) {
+                $paddedHn = str_pad($identifier, 9, '0', STR_PAD_LEFT);
+                $ipt = $conn->table('ipt as i')
+                    ->where(function ($q) use ($identifier, $paddedHn) {
+                        $q->where('i.hn', $identifier)->orWhere('i.hn', $paddedHn);
+                    })
+                    ->orderByDesc('i.regdate')
+                    ->orderByDesc('i.regtime')
+                    ->first();
+
+                if (! $ipt) {
+                    $ovst = $conn->table('ovst as o')
+                        ->where(function ($q) use ($identifier, $paddedHn) {
+                            $q->where('o.hn', $identifier)->orWhere('o.hn', $paddedHn);
+                        })
+                        ->orderByDesc('o.vstdate')
+                        ->orderByDesc('o.vsttime')
+                        ->first();
+                }
+            }
+
+            if ($ipt && ! $ovst) {
+                if (! empty($ipt->an)) {
+                    $ovst = $conn->table('ovst as o')->where('o.an', $ipt->an)->first();
+                }
+                if (! $ovst && ! empty($ipt->vn)) {
+                    $ovst = $conn->table('ovst as o')->where('o.vn', $ipt->vn)->first();
+                }
+            }
+
+            if (! $ipt && ! $ovst) {
+                return null;
+            }
+
+            $an = (string) ($ipt?->an ?: ($ovst?->an ?: ''));
+            $hn = (string) ($ipt?->hn ?: $ovst?->hn);
+            $vn = (string) ($ipt?->vn ?: ($ovst?->vn ?: ''));
+            $admitRaw = $ipt?->regdate ?: $ovst?->vstdate;
+            $admitTime = $ipt?->regtime ?: $ovst?->vsttime;
+            $hasDch = ! empty($ipt?->dchdate) && $ipt->dchdate !== '0000-00-00';
+            $dchRaw = $hasDch ? $ipt->dchdate : null;
+            $dchTime = $hasDch ? $ipt->dchtime : null;
+
+            $patient = $conn->table('patient')->where('hn', $hn)->first();
+            $fullName = trim(($patient?->pname ?? '') . ($patient?->fname ?? '') . ' ' . ($patient?->lname ?? ''));
+            $gender = ($patient?->sex === '1') ? 'ชาย' : (($patient?->sex === '2') ? 'หญิง' : ($patient?->sex ?: ''));
+
+            // ที่อยู่ผู้ป่วย (Box 5)
+            $addrParts = [];
+            if (! empty($patient?->addrpart)) $addrParts[] = trim($patient->addrpart);
+            if (! empty($patient?->moopart)) $addrParts[] = 'หมู่ ' . trim($patient->moopart);
+            if (! empty($patient?->addr_soi)) $addrParts[] = 'ซอย ' . trim($patient->addr_soi);
+            if (! empty($patient?->road)) $addrParts[] = 'ถนน ' . trim($patient->road);
+            $tmb = ($patient?->chwpart ?? '') . ($patient?->amppart ?? '') . ($patient?->tmbpart ?? '');
+            if (strlen($tmb) >= 6 && Schema::connection('hosxp')->hasTable('thaiaddress')) {
+                $fullAddr = $conn->table('thaiaddress')->where('addressid', $tmb)->value('full_name');
+                if ($fullAddr) {
+                    $addrParts[] = $fullAddr;
+                }
+            }
+            $patientAddress = implode(' ', $addrParts);
+
+            // ผู้ติดต่อได้ (Box 6)
+            $informName = trim((string) ($patient?->informname ?? ''));
+            $informRelation = trim((string) ($patient?->informrelation ?? ''));
+            $informTel = trim((string) ($patient?->informtel ?? ''));
+            $informAddr = trim((string) ($patient?->informaddr ?? ''));
+            if ($informAddr === '' && $patientAddress !== '') {
+                $informAddr = $patientAddress;
+            }
+
+            // ลักษณะประชากร (Box 7-10)
+            $marryName = '';
+            if (! empty($patient?->marrystatus) && Schema::connection('hosxp')->hasTable('marrystatus')) {
+                $marryName = trim((string) ($conn->table('marrystatus')->where('code', $patient->marrystatus)->value('name') ?? ''));
+            }
+            $occName = '';
+            if (! empty($patient?->occupation) && Schema::connection('hosxp')->hasTable('occupation')) {
+                $occName = trim((string) ($conn->table('occupation')->where('occupation', $patient->occupation)->value('name') ?? ''));
+            }
+            $natName = '';
+            if (! empty($patient?->nationality) && Schema::connection('hosxp')->hasTable('nationality')) {
+                $natName = trim((string) ($conn->table('nationality')->where('nationality', $patient->nationality)->value('name') ?? ''));
+            }
+            $citName = '';
+            if (! empty($patient?->citizenship) && Schema::connection('hosxp')->hasTable('nationality')) {
+                $citName = trim((string) ($conn->table('nationality')->where('nationality', $patient->citizenship)->value('name') ?? ''));
+            }
+            $relName = '';
+            if (! empty($patient?->religion) && Schema::connection('hosxp')->hasTable('religion')) {
+                $relName = trim((string) ($conn->table('religion')->where('religion', $patient->religion)->value('name') ?? ''));
+            }
+
+            // วันเกิด และอายุ ณ วันรับ (Box 11-12)
+            $anStat = $an !== '' && Schema::connection('hosxp')->hasTable('an_stat')
+                ? $conn->table('an_stat')->where('an', $an)->first()
+                : null;
+
+            $ageY = 0;
+            $ageM = 0;
+            $ageD = 0;
+            if ($anStat && ($anStat->age_y !== null || $anStat->age_m !== null || $anStat->age_d !== null)) {
+                $ageY = (int) ($anStat->age_y ?? 0);
+                $ageM = (int) ($anStat->age_m ?? 0);
+                $ageD = (int) ($anStat->age_d ?? 0);
+            } elseif (! empty($patient?->birthday) && $patient->birthday !== '0000-00-00') {
+                try {
+                    $birth = Carbon::parse($patient->birthday);
+                    $admit = $admitRaw && $admitRaw !== '0000-00-00' ? Carbon::parse($admitRaw) : Carbon::now();
+                    $diff = $birth->diff($admit);
+                    $ageY = (int) $diff->y;
+                    $ageM = (int) $diff->m;
+                    $ageD = (int) $diff->d;
+                } catch (\Throwable $e) {
+                    $ageY = (int) $this->calculateAge($patient?->birthday, $admitRaw);
+                }
+            }
+
+            // สูติศาสตร์และทารกแรกเกิด (Box 13-17)
+            $gravidity = (int) ($ipt?->gravidity ?? 0);
+            $parity = (int) ($ipt?->parity ?? 0);
+            $livingChildren = (int) ($ipt?->living_children ?? 0);
+            $newbornCondition = '';
+            $birthWeight = '';
+            if ($an !== '' && Schema::connection('hosxp')->hasTable('ipt_newborn')) {
+                $nb = $conn->table('ipt_newborn')->where('an', $an)->first();
+                if ($nb) {
+                    $birthWeight = ! empty($nb->birth_weight) ? (string) $nb->birth_weight : '';
+                    $newbornCondition = trim((string) ($nb->birthcondition1 ?? ($nb->note ?? '')));
+                }
+            }
+
+            // หอผู้ป่วย, แผนก, วันนอน (Box 18-21)
+            $wardCode = (string) ($ipt?->ward ?? '');
+            $wardName = '';
+            if ($wardCode !== '') {
+                $wardName = $conn->table('ward')->where('ward', $wardCode)->value('name') ?? $wardCode;
+            }
+            $deptName = '';
+            if (! empty($ipt?->spclty) && Schema::connection('hosxp')->hasTable('spclty')) {
+                $deptName = $conn->table('spclty')->where('spclty', $ipt->spclty)->value('name') ?? '';
+            }
+            if (! $deptName && $ovst?->main_dep && Schema::connection('hosxp')->hasTable('kskdepartment')) {
+                $deptName = $conn->table('kskdepartment')->where('depcode', $ovst->main_dep)->value('department') ?? '';
+            }
+
+            // จำนวนวันนอน (Length of stay)
+            $los = 0;
+            if ($anStat && isset($anStat->los) && $anStat->los !== null) {
+                $los = (int) $anStat->los;
+            } elseif ($admitRaw && $admitRaw !== '0000-00-00') {
+                try {
+                    $admitC = Carbon::parse($admitRaw);
+                    $dcC = $dchRaw && $dchRaw !== '0000-00-00' ? Carbon::parse($dchRaw) : Carbon::now();
+                    $los = max(1, (int) $admitC->diffInDays($dcC));
+                } catch (\Throwable $e) {
+                    $los = 1;
+                }
+            }
+
+            $pttypeCode = $ipt?->pttype ?: ($ovst?->pttype ?: null);
+            $pttypeName = $pttypeCode
+                ? ($conn->table('pttype')->where('pttype', $pttypeCode)->value('name') ?? $pttypeCode)
+                : '';
+
+            // การวินิจฉัยโรค (Box 22)
+            $pDiag = ''; $pIcd = '';
+            $cDiags = []; $cIcds = [];
+            $cpDiags = []; $cpIcds = [];
+            $oDiags = []; $oIcds = [];
+            $eDiags = []; $eIcds = [];
+
+            if ($an !== '' && Schema::connection('hosxp')->hasTable('iptdiag')) {
+                $diags = $conn->table('iptdiag as d')
+                    ->leftJoin('icd101 as icd', 'icd.code', '=', 'd.icd10')
+                    ->where('d.an', $an)
+                    ->orderBy('d.diagtype')
+                    ->select(['d.icd10', 'd.diagtype', 'icd.name as icd_name', 'icd.tname as icd_tname'])
+                    ->get();
+
+                foreach ($diags as $d) {
+                    $diagDesc = trim((string) ($d->icd_name ?: ($d->icd_tname ?: '')));
+                    $code = trim((string) ($d->icd10 ?? ''));
+                    switch ((string) $d->diagtype) {
+                        case '1':
+                            if ($pDiag === '') {
+                                $pDiag = $diagDesc;
+                                $pIcd = $code;
+                            }
+                            break;
+                        case '2':
+                            if ($diagDesc !== '') $cDiags[] = $diagDesc;
+                            if ($code !== '') $cIcds[] = $code;
+                            break;
+                        case '3':
+                            if ($diagDesc !== '') $cpDiags[] = $diagDesc;
+                            if ($code !== '') $cpIcds[] = $code;
+                            break;
+                        case '4':
+                            if ($diagDesc !== '') $oDiags[] = $diagDesc;
+                            if ($code !== '') $oIcds[] = $code;
+                            break;
+                        case '5':
+                            if ($diagDesc !== '') $eDiags[] = $diagDesc;
+                            if ($code !== '') $eIcds[] = $code;
+                            break;
+                    }
+                }
+            }
+
+            if ($pDiag === '' && ! empty($ipt?->provision_dx)) {
+                $pDiag = trim((string) $ipt->provision_dx);
+            }
+            if ($pDiag === '' && ! empty($ipt?->prediag)) {
+                $pDiag = trim((string) $ipt->prediag);
+            }
+
+            // หัตถการผ่าตัด (Box 23)
+            $operations = [];
+            if ($an !== '' && Schema::connection('hosxp')->hasTable('iptoprt')) {
+                $opQuery = $conn->table('iptoprt as op')->where('op.an', $an);
+                $hasIcd9 = Schema::connection('hosxp')->hasTable('icd9cm1');
+                $hasIoc = Schema::connection('hosxp')->hasTable('ipt_oper_code');
+
+                if ($hasIcd9) {
+                    $opQuery->leftJoin('icd9cm1 as i9', 'i9.code', '=', 'op.icd9');
+                }
+                if ($hasIoc) {
+                    $opQuery->leftJoin('ipt_oper_code as ioc', function ($join) {
+                        $join->on('ioc.icd9cm', '=', 'op.icd9')
+                            ->orOn('ioc.icode', '=', 'op.icode');
+                    });
+                }
+
+                $selects = ['op.icd9', 'op.opdate', 'op.optime', 'op.enddate', 'op.endtime', 'op.oper_note_text'];
+                if ($hasIcd9) {
+                    $selects[] = 'i9.name as i9_name';
+                }
+                if ($hasIoc) {
+                    $selects[] = 'ioc.name as ioc_name';
+                }
+
+                $opQuery->select($selects);
+
+                foreach ($opQuery->orderBy('op.opdate')->limit(10)->get() as $op) {
+                    $rawName = $op->oper_note_text ?: (($op->ioc_name ?? null) ?: (($op->i9_name ?? null) ?: ''));
+                    // สกัดเฉพาะชื่อหัตถการ ตัดรหัสตัวเลขออก เช่น "O2 sat 52441" -> "O2 sat"
+                    $cleanName = trim(preg_replace('/\b[0-9]{4,7}\b/', '', (string) $rawName));
+                    if ($cleanName !== '') {
+                        $operations[] = [
+                            'procedure' => $cleanName,
+                            'icd9' => '',
+                            'date' => $this->formatThaiDate($op->opdate ?? null),
+                            'time_in' => ! empty($op->optime) ? substr((string) $op->optime, 0, 5) : '',
+                            'time_out' => ! empty($op->endtime) ? substr((string) $op->endtime, 0, 5) : '',
+                        ];
+                    }
+                }
+            }
+
+            // Non-OR procedure (Box 24)
+            $hasTracheostomy = false;
+            $hasRespSupport = false;
+            $otherNonOr = '';
+
+            // สถานะ & ประเภทการจำหน่าย (Box 25-26)
+            $dcStatus = ! empty($ipt?->dchstts) ? (string) $ipt->dchstts : '';
+            $dcType = ! empty($ipt?->dchtype) ? (string) $ipt->dchtype : '';
+            $referHospName = '';
+            if (! empty($ipt?->rfrolct) && Schema::connection('hosxp')->hasTable('hospcode')) {
+                $referHospName = (string) ($conn->table('hospcode')->where('hospcode', $ipt->rfrolct)->value('name') ?? $ipt->rfrolct);
+            }
+
+            // แพทย์ผู้รักษา (Attending Physician)
+            $doctorName = '';
+            $doctorLicense = '';
+            $docCode = $ipt?->incharge_doctor ?: ($ipt?->dch_doctor ?: ($ipt?->admdoctor ?: ($ovst?->doctor ?: null)));
+            if ($docCode) {
+                $docRow = $conn->table('doctor')->where('code', $docCode)->first();
+                $doctorName = trim((string) ($docRow?->name ?? ''));
+                $doctorLicense = trim((string) ($docRow?->licenseno ?? ''));
+            }
+
+            return [
+                'hospital_name' => config('department_data.hospital_name', 'โรงพยาบาลค่ายสุรสิงหนาท'),
+                'an' => $an,
+                'id_no' => (string) ($patient?->cid ?? ''),
+                'hn' => $hn,
+                'vn' => $vn,
+                'patient_name' => $fullName,
+                'patient_address' => $patientAddress,
+                'hometell' => (string) ($patient?->hometel ?? ''),
+                'person_name' => $informName,
+                'person_relation' => $informRelation,
+                'person_address' => $informAddr,
+                'person_tel' => $informTel,
+                'sex' => $gender,
+                'marry_status' => $marryName ?: 'โสด',
+                'occupation' => $occName ?: 'ไม่ระบุ',
+                'ethnic_group' => $citName ?: 'ไทย',
+                'nationality' => $natName ?: 'ไทย',
+                'religion' => $relName ?: 'พุทธ',
+                'dob' => $this->formatThaiDate($patient?->birthday ?? null),
+                'age_years' => $ageY,
+                'age_months' => $ageM,
+                'age_days' => $ageD,
+                'gravidity' => $gravidity,
+                'parity' => $parity,
+                'living_children' => $livingChildren,
+                'condition_of_child' => $newbornCondition,
+                'birthweight' => $birthWeight,
+                'ward_code' => $wardCode,
+                'ward_name' => $wardName,
+                'department' => $deptName ?: 'ทั่วไป',
+                'admit_date' => $this->formatThaiDate($admitRaw),
+                'admit_time' => $admitTime ? substr((string) $admitTime, 0, 5) : '',
+                'admit_datetime_full' => $admitRaw ? Carbon::parse($admitRaw)->format('d-m-Y') . ($admitTime ? ' ' . substr((string) $admitTime, 0, 8) : '') : '',
+                'dc_date' => $hasDch ? $this->formatThaiDate($dchRaw) : '',
+                'dc_time' => ($hasDch && $dchTime) ? substr((string) $dchTime, 0, 5) : '',
+                'length_of_stay' => $los,
+                'pttype' => $pttypeName,
+                'principal_diagnosis' => $pDiag,
+                'principal_icd' => $pIcd,
+                'comorbidity' => implode("\n", $cDiags),
+                'comorbidity_icd' => implode(', ', $cIcds),
+                'complication' => implode("\n", $cpDiags),
+                'complication_icd' => implode(', ', $cpIcds),
+                'other_diagnosis' => implode("\n", $oDiags),
+                'other_icd' => implode(', ', $oIcds),
+                'external_cause' => implode("\n", $eDiags),
+                'external_cause_icd' => implode(', ', $eIcds),
+                'coder_name' => '',
+                'operations' => $operations,
+                'tracheostomy' => $hasTracheostomy,
+                'respiratory_support' => $hasRespSupport,
+                'other_non_or' => $otherNonOr,
+                'dc_status' => $dcStatus,
+                'dc_type' => $dcType,
+                'refer_hospital' => $referHospName,
+                'attending_physician' => $doctorName,
+                'doctor_license' => $doctorLicense,
+                'approved_by' => '',
+            ];
+        } catch (\Throwable $e) {
+            Log::error('IpdHosxpService getInpatientSummaryPrefill error: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
      * คำนวณอายุเป็นจำนวนปีบริบูรณ์
      */
     private function calculateAge(?string $birthday, ?string $asOfDate = null): string
@@ -666,7 +1375,7 @@ class IpdHosxpService
     /**
      * แปลงรูปแบบวันที่เป็น วว/ดด/ปปปป (พ.ศ.)
      */
-    private function formatThaiDate(?string $date): string
+    public function formatThaiDate(?string $date): string
     {
         if (empty($date) || $date === '0000-00-00') {
             return '';
@@ -742,5 +1451,192 @@ class IpdHosxpService
             Log::error('IpdHosxpService getDoctorsWithLicense error: ' . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * ตรวจสอบสถานะการจำหน่ายล่าสุดจาก HOSxP (ตาราง ipt) สำหรับชุดเลข AN (Read-Only)
+     *
+     * @param  array<int, string|null>  $ans
+     * @return array<string, array{an: string, regdate: string|null, dchdate: string|null, is_discharged: bool, ward_name: string|null}>
+     */
+    public function getAdmissionStatusesByAn(array $ans): array
+    {
+        $cleanAns = collect($ans)
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if (count($cleanAns) === 0) {
+            return [];
+        }
+
+        try {
+            $rows = DB::connection('hosxp')
+                ->table('ipt as i')
+                ->leftJoin('ward as w', 'w.ward', '=', 'i.ward')
+                ->whereIn('i.an', $cleanAns)
+                ->select(['i.an', 'i.regdate', 'i.dchdate', 'w.name as ward_name'])
+                ->get();
+
+            $map = [];
+            foreach ($rows as $row) {
+                $dchDate = trim((string) ($row->dchdate ?? ''));
+                $isDischarged = $dchDate !== '' && $dchDate !== '0000-00-00';
+                $map[(string) $row->an] = [
+                    'an' => (string) $row->an,
+                    'regdate' => $row->regdate ? (string) $row->regdate : null,
+                    'dchdate' => $isDischarged ? $dchDate : null,
+                    'dchdate_thai' => $isDischarged ? $this->formatThaiDate($dchDate) : null,
+                    'is_discharged' => $isDischarged,
+                    'ward_name' => $row->ward_name ? (string) $row->ward_name : null,
+                ];
+            }
+
+            return $map;
+        } catch (\Throwable $e) {
+            Log::warning('IpdHosxpService getAdmissionStatusesByAn error: ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * ตรวจสอบสถานะการจำหน่ายจาก HOSxP รองรับทั้งเคสที่มี AN และเคสเก่าที่มีเฉพาะ HN + วันที่ Admit
+     *
+     * @param  array<int, array{key: string, an?: string|null, hn?: string|null, admit_date?: string|null}>  $items
+     * @return array<string, array{an: string|null, regdate: string|null, dchdate: string|null, is_discharged: bool, ward_name: string|null}>
+     */
+    public function resolveStatusesForItems(array $items): array
+    {
+        if (count($items) === 0) {
+            return [];
+        }
+
+        $ans = [];
+        $hns = [];
+        foreach ($items as $item) {
+            $an = trim((string) ($item['an'] ?? ''));
+            $hn = trim((string) ($item['hn'] ?? ''));
+            if ($an !== '') {
+                $ans[] = $an;
+            } elseif ($hn !== '') {
+                $hns[] = $hn;
+                if (ctype_digit($hn)) {
+                    $hns[] = str_pad($hn, 9, '0', STR_PAD_LEFT);
+                    $hns[] = ltrim($hn, '0') ?: $hn;
+                }
+            }
+        }
+
+        $byAn = $this->getAdmissionStatusesByAn($ans);
+        $byHn = [];
+
+        $cleanHns = array_values(array_unique(array_filter($hns)));
+        if (count($cleanHns) > 0) {
+            try {
+                $hnRows = DB::connection('hosxp')
+                    ->table('ipt as i')
+                    ->leftJoin('ward as w', 'w.ward', '=', 'i.ward')
+                    ->whereIn('i.hn', $cleanHns)
+                    ->orderByDesc('i.regdate')
+                    ->get(['i.an', 'i.hn', 'i.regdate', 'i.dchdate', 'w.name as ward_name']);
+
+                foreach ($hnRows as $row) {
+                    $dchDate = trim((string) ($row->dchdate ?? ''));
+                    $isDischarged = $dchDate !== '' && $dchDate !== '0000-00-00';
+                    $entry = [
+                        'an' => (string) $row->an,
+                        'regdate' => $row->regdate ? (string) $row->regdate : null,
+                        'dchdate' => $isDischarged ? $dchDate : null,
+                        'dchdate_thai' => $isDischarged ? $this->formatThaiDate($dchDate) : null,
+                        'is_discharged' => $isDischarged,
+                        'ward_name' => $row->ward_name ? (string) $row->ward_name : null,
+                    ];
+                    $rawHn = (string) $row->hn;
+                    $normHn = ltrim($rawHn, '0') ?: $rawHn;
+                    $byHn[$rawHn][] = $entry;
+                    if ($normHn !== $rawHn) {
+                        $byHn[$normHn][] = $entry;
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('IpdHosxpService resolveStatusesForItems by HN error: ' . $e->getMessage());
+            }
+        }
+
+        $resolved = [];
+        foreach ($items as $item) {
+            $key = (string) $item['key'];
+            $an = trim((string) ($item['an'] ?? ''));
+            $hn = trim((string) ($item['hn'] ?? ''));
+
+            if ($an !== '' && isset($byAn[$an])) {
+                $resolved[$key] = $byAn[$an];
+                continue;
+            }
+
+            if ($hn !== '') {
+                $normHn = ltrim($hn, '0') ?: $hn;
+                $candidates = $byHn[$hn] ?? $byHn[$normHn] ?? [];
+                if (count($candidates) > 0) {
+                    $isoAdmit = $this->parseDateToIso($item['admit_date'] ?? null);
+                    $chosen = $candidates[0];
+                    if ($isoAdmit) {
+                        foreach ($candidates as $cand) {
+                            if ($cand['regdate'] === $isoAdmit) {
+                                $chosen = $cand;
+                                break;
+                            }
+                        }
+                    }
+                    $resolved[$key] = $chosen;
+                }
+            }
+        }
+
+        return $resolved;
+    }
+
+    public function normalizeHn(?string $hn): string
+    {
+        $clean = trim((string) $hn);
+        if ($clean === '') {
+            return '';
+        }
+
+        return ltrim($clean, '0') ?: $clean;
+    }
+
+    public function normalizeDateToIso(?string $value): ?string
+    {
+        return $this->parseDateToIso($value);
+    }
+
+    private function parseDateToIso(?string $value): ?string
+    {
+        $v = trim((string) $value);
+        if ($v === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $v, $m)) {
+            $y = (int) $m[1];
+            if ($y > 2400) {
+                $y -= 543;
+            }
+
+            return sprintf('%04d-%02d-%02d', $y, (int) $m[2], (int) $m[3]);
+        }
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/', $v, $m)) {
+            $y = (int) $m[3];
+            if ($y > 2400) {
+                $y -= 543;
+            }
+
+            return sprintf('%04d-%02d-%02d', $y, (int) $m[2], (int) $m[1]);
+        }
+
+        return null;
     }
 }

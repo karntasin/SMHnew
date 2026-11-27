@@ -16,7 +16,9 @@ import {
   Settings,
   ChevronRight,
   Shield,
-  BookOpen
+  BookOpen,
+  Code,
+  AlertTriangle
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
@@ -107,6 +109,34 @@ export default function SettingsHub() {
         { label: 'ตั้งค่าทั่วไป', href: '/settingsapp' },
         { label: 'ตั้งค่าฐานข้อมูล', href: '/settingsapp/database' },
         { label: 'LINE และอุโมงค์ HTTPS', href: '/settingsapp/database' },
+      ]
+    },
+    {
+      title: 'vn_script',
+      description: 'เชื่อมต่อ HOSxP ผ่าน Pascal Script แจ้งเตือนเรียลไทม์ และเปิดดูข้อมูล (ทดสอบฐาน 192.168.1.191)',
+      icon: Code,
+      color: 'text-violet-600',
+      bg: 'bg-violet-100',
+      gradient: 'from-violet-500 to-purple-600',
+      href: '/settings/vn-script',
+      links: [
+        { label: 'จัดการและทดสอบ vn_script', href: '/settings/vn-script' },
+        { label: 'โค้ด Pascal Script สำหรับ HOSxP', href: '/settings/vn-script' },
+        { label: 'จำลองการตรวจสอบ VN', href: '/settings/vn-script' },
+      ]
+    },
+    {
+      title: 'ยกเลิกรหัสวินิจฉัย',
+      description: 'รายงานรหัส ICD-10 ใน HOSxP (icd101) ที่ไม่ตรงกับฐานข้อมูล สปสช. พร้อมส่งออก Excel และ PDF',
+      icon: AlertTriangle,
+      color: 'text-amber-600',
+      bg: 'bg-amber-100',
+      gradient: 'from-amber-500 to-orange-500',
+      href: '/settings/cancel-icd10',
+      links: [
+        { label: 'ดูรายงานยกเลิกรหัสวินิจฉัย', href: '/settings/cancel-icd10' },
+        { label: 'ส่งออกรายงาน Excel (.xlsx)', href: route('settings.cancel-icd10.export-excel'), external: true },
+        { label: 'ส่งออกรายงาน PDF', href: route('settings.cancel-icd10.export-pdf'), external: true },
       ]
     },
     {
@@ -204,16 +234,29 @@ export default function SettingsHub() {
                     ลิงก์ด่วน
                   </div>
                   <div className="space-y-1">
-                    {system.links.map((link, i) => (
-                      <Link 
-                        key={i} 
-                        href={link.href}
-                        className="flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-sm transition-all group/link"
-                      >
-                        <span>{link.label}</span>
-                        <ChevronRight className="w-4 h-4 opacity-0 -translate-x-2 group-hover/link:opacity-100 group-hover/link:translate-x-0 transition-all text-slate-400" />
-                      </Link>
-                    ))}
+                    {system.links.map((link: { label: string; href: string; external?: boolean }, i: number) =>
+                      link.external ? (
+                        <a
+                          key={i}
+                          href={link.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-sm transition-all group/link"
+                        >
+                          <span>{link.label}</span>
+                          <ChevronRight className="w-4 h-4 opacity-0 -translate-x-2 group-hover/link:opacity-100 group-hover/link:translate-x-0 transition-all text-slate-400" />
+                        </a>
+                      ) : (
+                        <Link
+                          key={i}
+                          href={link.href}
+                          className="flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-sm transition-all group/link"
+                        >
+                          <span>{link.label}</span>
+                          <ChevronRight className="w-4 h-4 opacity-0 -translate-x-2 group-hover/link:opacity-100 group-hover/link:translate-x-0 transition-all text-slate-400" />
+                        </Link>
+                      )
+                    )}
                   </div>
                 </div>
                 

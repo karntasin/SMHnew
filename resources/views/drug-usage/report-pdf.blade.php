@@ -60,12 +60,11 @@
     </style>
 </head>
 <body>
-    <h1>รายงานข้อมูลยาและการใช้ยา</h1>
-    <div class="meta">
-        {{ $appName }} · ช่วงวันที่ {{ $startLabel }} – {{ $endLabel }}
-        · ประเภท: {{ $formLabel }}
-        · สร้างเมื่อ {{ $generatedAt }}
-    </div>
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานข้อมูลยาและการใช้ยา',
+        'accentColor' => '#0e7490',
+        'subtitle' => e($appName).' · ช่วงวันที่ '.e($startLabel).' – '.e($endLabel).' · ประเภท: '.e($formLabel).' · สร้างเมื่อ '.e($generatedAt),
+    ])
 
     <table class="kpi-row">
         <tr>

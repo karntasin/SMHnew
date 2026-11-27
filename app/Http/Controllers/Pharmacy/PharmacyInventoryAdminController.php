@@ -293,7 +293,7 @@ class PharmacyInventoryAdminController extends Controller
 
             // hosxp dispense
             ['key' => 'default_dispense_location_id', 'value' => '2', 'type' => 'integer', 'label' => 'ห้องยาหลักที่ใช้ตัดสต็อกจ่ายยา', 'group' => 'hosxp', 'description' => 'สถานที่ตั้งต้นที่ระบบจะตัดสต็อกตามใบสั่งยา HOSxP (ID สถานที่)'],
-            ['key' => 'auto_dispense_sync_enabled', 'value' => '1', 'type' => 'boolean', 'label' => 'เปิดระบบซิงก์ตัดจ่ายอัตโนมัติ (Cron Job)', 'group' => 'hosxp', 'description' => 'ทำงานตาม Schedule ทุก 5 นาทีในระบบ'],
+            ['key' => 'auto_dispense_sync_enabled', 'value' => '0', 'type' => 'boolean', 'label' => 'เปิดระบบซิงก์ตัดจ่ายอัตโนมัติ (Cron Job)', 'group' => 'hosxp', 'description' => 'ทำงานตาม Schedule ทุก 5 นาทีในระบบ'],
             ['key' => 'dispense_scope_opd', 'value' => '1', 'type' => 'boolean', 'label' => 'ตัดจ่ายผู้ป่วยนอก (OPD)', 'group' => 'hosxp', 'description' => 'ดึงใบสั่งยา OPD มาตัดสต็อก'],
             ['key' => 'dispense_scope_ipd', 'value' => '1', 'type' => 'boolean', 'label' => 'ตัดจ่ายผู้ป่วยใน (IPD)', 'group' => 'hosxp', 'description' => 'ดึงใบสั่งยา IPD มาตัดสต็อก'],
             ['key' => 'dispense_insufficient_policy', 'value' => 'queue', 'type' => 'string', 'label' => 'นโยบายเมื่อสต็อกไม่พอตัด', 'group' => 'hosxp', 'description' => 'queue = เข้าคิวรอ Retry, block = บล็อก, negative = ยอมให้สต็อกติดลบ'],
@@ -413,6 +413,32 @@ class PharmacyInventoryAdminController extends Controller
         });
 
         return back()->with('success', 'แก้ไขหน่วยบรรจุแล้ว');
+    }
+
+    public function destroyUnit(PharmacyItemUnit $unit)
+    {
+        $hasLots = \App\Models\Pharmacy\PharmacyLot::query()->where('received_unit_id', $unit->id)->exists();
+        $hasMovements = \App\Models\Pharmacy\PharmacyStockMovement::query()->where('transaction_unit_id', $unit->id)->exists();
+        $hasChildren = PharmacyItemUnit::query()->where('parent_unit_id', $unit->id)->exists();
+
+        if ($hasChildren) {
+            return back()->with('error', "ไม่สามารถลบหน่วย {$unit->name} ได้ เนื่องจากมีหน่วยบรรจุอื่นเชื่อมโยงเป็นหน่วยย่อยอยู่");
+        }
+
+        if ($hasLots || $hasMovements) {
+            $unit->update([
+                'is_active' => false,
+                'is_default_receive' => false,
+                'is_default_transfer' => false,
+                'is_default_dispense' => false,
+            ]);
+
+            return back()->with('success', "ปิดการใช้งานหน่วย {$unit->name} แล้ว (เนื่องจากเคยมีประวัติรับเข้าหรือเคลื่อนไหวสต็อก)");
+        }
+
+        $unit->delete();
+
+        return back()->with('success', "ลบหน่วย {$unit->name} แล้ว");
     }
 
     public function storeBarcode(Request $request, PharmacyItem $item)

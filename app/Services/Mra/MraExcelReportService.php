@@ -20,9 +20,10 @@ class MraExcelReportService
     private const FONT_FAMILY = 'TH SarabunPSK';
 
     /**
-     * สร้าง Spreadsheet รายงาน MRA ที่มี 2 Sheet:
+     * สร้าง Spreadsheet รายงาน MRA ที่มี 3 Sheet:
      * Sheet 1: IPD (ตามโครงสร้าง mra.xlsx)
      * Sheet 2: OPD-ER (ตามโครงสร้าง mra2.xlsx)
+     * Sheet 3: รายละเอียดทุกแฟ้ม (All Charts Case Details)
      */
     public function generateReport(string $fromDate, string $toDate, string $auditTarget = 'all'): Spreadsheet
     {
@@ -38,6 +39,11 @@ class MraExcelReportService
         $opdSheet = $spreadsheet->createSheet();
         $opdSheet->setTitle('OPD-ER');
         $this->buildOpdSheet($opdSheet, $fromDate, $toDate, $auditTarget);
+
+        // 3. สร้าง Sheet รายละเอียดผลการตรวจรายแฟ้ม (รายละเอียดทุกแฟ้มพร้อมสรุปผล)
+        $detailSheet = $spreadsheet->createSheet();
+        $detailSheet->setTitle('รายละเอียดทุกแฟ้ม');
+        $this->buildAllFilesSheet($detailSheet, $fromDate, $toDate, $auditTarget);
 
         // ให้เปิดที่หน้า IPD เสมอ
         $spreadsheet->setActiveSheetIndex(0);
@@ -538,6 +544,243 @@ class MraExcelReportService
         $sheet->getColumnDimension($colAvg)->setWidth(12);
 
         // เปิดแสดง Gridlines เสมอ
+        $sheet->setShowGridLines(true);
+    }
+
+    /**
+     * สร้าง Sheet รายละเอียดผลการตรวจรายแฟ้ม (รายละเอียดทุกแฟ้มพร้อมสรุปผล)
+     */
+    private function buildAllFilesSheet(Worksheet $sheet, string $fromDate, string $toDate, string $auditTarget = 'all'): void
+    {
+        $fromCarbon = Carbon::parse($fromDate);
+        $toCarbon = Carbon::parse($toDate);
+        $buddhistYear = $toCarbon->year + 543;
+        $periodText = $this->formatThaiDate($fromCarbon) . ' - ' . $this->formatThaiDate($toCarbon);
+
+        $targetLabel = match ($auditTarget) {
+            'internal' => ' [วัตถุประสงค์: ตรวจสอบภายใน (Internal Audit)]',
+            'rta' => ' [วัตถุประสงค์: ส่ง ทบ.]',
+            default => '',
+        };
+        $dateTypeLabel = match ($auditTarget) {
+            'internal' => 'ช่วงวันที่รับบริการ',
+            'rta' => 'ช่วงวันที่ตรวจสอบ',
+            default => 'ช่วงวันที่',
+        };
+
+        $query = MraAudit::whereIn('status', ['audited', 'corrected'])
+            ->with(['auditor', 'details.criteria']);
+
+        if ($auditTarget === 'internal') {
+            $query->where('audit_target', 'internal')
+                ->whereDate('visit_date', '>=', $fromDate)
+                ->whereDate('visit_date', '<=', $toDate);
+        } elseif ($auditTarget === 'rta') {
+            $query->where('audit_target', 'rta')
+                ->whereDate('audited_at', '>=', $fromDate)
+                ->whereDate('audited_at', '<=', $toDate);
+        } else {
+            $query->where(function ($q) use ($fromDate, $toDate) {
+                $q->where(function ($sub) use ($fromDate, $toDate) {
+                    $sub->where('audit_target', 'internal')
+                        ->whereDate('visit_date', '>=', $fromDate)
+                        ->whereDate('visit_date', '<=', $toDate);
+                })->orWhere(function ($sub) use ($fromDate, $toDate) {
+                    $sub->where('audit_target', 'rta')
+                        ->whereDate('audited_at', '>=', $fromDate)
+                        ->whereDate('audited_at', '<=', $toDate);
+                });
+            });
+        }
+
+        $audits = $query->orderByDesc('visit_date')->orderByDesc('id')->get();
+
+        // 1. หัวรายงาน
+        $sheet->mergeCells('A1:U1');
+        $sheet->setCellValue('A1', 'รายงานผลการตรวจประเมินคุณภาพการบันทึกเวชระเบียน รายละเอียดแต่ละแฟ้มพร้อมสรุปผล');
+
+        $sheet->mergeCells('A2:U2');
+        $sheet->setCellValue('A2', "Medical Record Audit Case Details ประจำปี {$buddhistYear} ({$dateTypeLabel} {$periodText}){$targetLabel}");
+
+        $sheet->mergeCells('A3:U3');
+        $sheet->setCellValue('A3', 'ชื่อหน่วย รพ. ' . self::HOSPITAL_NAME);
+
+        // 2. หัวตาราง แถว 4
+        $headers = [
+            'A4' => 'ลำดับ',
+            'B4' => 'วันที่รับบริการ',
+            'C4' => 'วันที่ตรวจ',
+            'D4' => 'HN',
+            'E4' => 'VN / AN',
+            'F4' => 'ชื่อ-สกุล ผู้ป่วย',
+            'G4' => 'สิทธิการรักษา',
+            'H4' => 'แผนก/คลินิก',
+            'I4' => 'แพทย์ผู้รักษา',
+            'J4' => 'การวินิจฉัยหลัก (PDX)',
+            'K4' => 'ICD-10',
+            'L4' => 'ประเภท',
+            'M4' => 'วัตถุประสงค์',
+            'N4' => 'ข้อที่ตรวจ',
+            'O4' => 'ข้อที่ผ่าน',
+            'P4' => 'คะแนนเต็ม',
+            'Q4' => 'คะแนนที่ได้',
+            'R4' => 'ความถูกต้อง (%)',
+            'S4' => 'ผลการประเมิน',
+            'T4' => 'ผู้ตรวจ',
+            'U4' => 'รายการที่ไม่ผ่าน / ข้อเสนอแนะ',
+        ];
+
+        foreach ($headers as $cell => $text) {
+            $sheet->setCellValue($cell, $text);
+        }
+
+        // 3. ใส่ข้อมูลแต่ละแถว
+        $currentRow = 5;
+        $totalAuditsCount = $audits->count();
+        $passedCount = 0;
+        $failedCount = 0;
+        $sumFullScore = 0;
+        $sumObtainedScore = 0;
+
+        foreach ($audits as $index => $audit) {
+            $num = $index + 1;
+            $visitDate = $audit->visit_date ? $this->formatThaiDate(Carbon::parse($audit->visit_date)) : '-';
+            $auditDate = $audit->audited_at ? $this->formatThaiDate(Carbon::parse($audit->audited_at)) : '-';
+            $vnan = $audit->audit_type === 'ipd' ? ($audit->an ?: '-') : ($audit->vn ?: '-');
+            $patientName = \App\Support\PiiMask::patientName($audit->patient_name);
+            $typeLabel = strtoupper($audit->audit_type ?: 'OPD');
+            $targetLabelText = match ($audit->audit_target) {
+                'internal' => 'ตรวจสอบภายใน',
+                'rta' => 'ส่ง ทบ.',
+                default => 'ทั่วไป',
+            };
+            $accuracy = (float) $audit->accuracy_percentage;
+            $isPassed = $accuracy >= 80;
+            if ($isPassed) {
+                $passedCount++;
+            } else {
+                $failedCount++;
+            }
+            $sumFullScore += (float) $audit->total_max_score;
+            $sumObtainedScore += (float) $audit->total_obtained_score;
+
+            // รวบรวมข้อที่ไม่ผ่าน
+            $failedCriteria = $audit->details->where('result', 'fail')->map(function ($d) {
+                $code = $d->criteria?->code ?? $d->item_code ?? '';
+                $name = $d->criteria?->name ?? $d->item_description ?? '';
+                $comment = $d->auditor_comment ? " ({$d->auditor_comment})" : '';
+                return ($code ? "[$code] " : "") . $name . $comment;
+            })->implode('; ');
+
+            if (empty($failedCriteria) && !empty($audit->summary_notes)) {
+                $failedCriteria = "หมายเหตุ: " . $audit->summary_notes;
+            }
+
+            $sheet->setCellValue("A{$currentRow}", $num);
+            $sheet->setCellValue("B{$currentRow}", $visitDate);
+            $sheet->setCellValue("C{$currentRow}", $auditDate);
+            $sheet->setCellValueExplicit("D{$currentRow}", (string) $audit->hn, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("E{$currentRow}", (string) $vnan, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValue("F{$currentRow}", $patientName);
+            $sheet->setCellValue("G{$currentRow}", $audit->pttype_name ?: '-');
+            $sheet->setCellValue("H{$currentRow}", $audit->department ?: '-');
+            $sheet->setCellValue("I{$currentRow}", $audit->doctor_name ?: '-');
+            $sheet->setCellValue("J{$currentRow}", $audit->pdx ?: '-');
+            $sheet->setCellValue("K{$currentRow}", $audit->pdx_icd10 ?: '-');
+            $sheet->setCellValue("L{$currentRow}", $typeLabel);
+            $sheet->setCellValue("M{$currentRow}", $targetLabelText);
+            $sheet->setCellValue("N{$currentRow}", (int) $audit->total_items);
+            $sheet->setCellValue("O{$currentRow}", (int) $audit->correct_items);
+            $sheet->setCellValue("P{$currentRow}", (float) $audit->total_max_score);
+            $sheet->setCellValue("Q{$currentRow}", (float) $audit->total_obtained_score);
+            $sheet->setCellValue("R{$currentRow}", number_format($accuracy, 2));
+            $sheet->setCellValue("S{$currentRow}", $isPassed ? 'ผ่านเกณฑ์ (≥80%)' : 'ไม่ผ่านเกณฑ์ (<80%)');
+            $sheet->setCellValue("T{$currentRow}", $audit->auditor?->name ?: 'ไม่ระบุ');
+            $sheet->setCellValue("U{$currentRow}", $failedCriteria ?: 'ผ่านทุกเกณฑ์');
+
+            $currentRow++;
+        }
+
+        // 4. แถวสรุปรวม (Summary Row)
+        $summaryRow = $currentRow;
+        $sheet->mergeCells("A{$summaryRow}:M{$summaryRow}");
+        $sheet->setCellValue("A{$summaryRow}", "สรุปผลรวมทั้งหมด ({$totalAuditsCount} แฟ้ม | ผ่าน {$passedCount} แฟ้ม | ไม่ผ่าน {$failedCount} แฟ้ม)");
+        if ($totalAuditsCount > 0) {
+            $sheet->setCellValue("N{$summaryRow}", "=SUM(N5:N" . ($summaryRow - 1) . ")");
+            $sheet->setCellValue("O{$summaryRow}", "=SUM(O5:O" . ($summaryRow - 1) . ")");
+            $sheet->setCellValue("P{$summaryRow}", "=SUM(P5:P" . ($summaryRow - 1) . ")");
+            $sheet->setCellValue("Q{$summaryRow}", "=SUM(Q5:Q" . ($summaryRow - 1) . ")");
+        } else {
+            $sheet->setCellValue("N{$summaryRow}", 0);
+            $sheet->setCellValue("O{$summaryRow}", 0);
+            $sheet->setCellValue("P{$summaryRow}", 0);
+            $sheet->setCellValue("Q{$summaryRow}", 0);
+        }
+        $overallPercent = $sumFullScore > 0 ? round(($sumObtainedScore / $sumFullScore) * 100, 2) : 0;
+        $sheet->setCellValue("R{$summaryRow}", number_format($overallPercent, 2));
+        $passRate = $totalAuditsCount > 0 ? round(($passedCount / $totalAuditsCount) * 100, 1) : 0;
+        $sheet->setCellValue("S{$summaryRow}", "ผ่าน {$passRate}%");
+        $sheet->setCellValue("T{$summaryRow}", "-");
+        $sheet->setCellValue("U{$summaryRow}", "-");
+
+        // 5. สไตล์
+        $sheet->getParent()->getDefaultStyle()->getFont()->setName(self::FONT_FAMILY)->setSize(14);
+        $sheet->getStyle("A1:U3")->getFont()->setName(self::FONT_FAMILY)->setSize(16)->setBold(true);
+        $sheet->getStyle("A1:U3")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getRowDimension(1)->setRowHeight(26);
+        $sheet->getRowDimension(2)->setRowHeight(24);
+        $sheet->getRowDimension(3)->setRowHeight(24);
+
+        $sheet->getStyle("A4:U4")->getFont()->setName(self::FONT_FAMILY)->setSize(14)->setBold(true);
+        $sheet->getStyle("A4:U4")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("A4:U4")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF1F5F9');
+        $sheet->getRowDimension(4)->setRowHeight(26);
+
+        $tableRange = "A4:U{$summaryRow}";
+        $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->setColor(new Color('FFCBD5E1'));
+
+        for ($r = 5; $r < $summaryRow; $r++) {
+            $sheet->getRowDimension($r)->setRowHeight(22);
+            $sheet->getStyle("A{$r}:C{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("D{$r}:E{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("F{$r}:J{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("K{$r}:M{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("N{$r}:R{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("S{$r}:T{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("U{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER);
+        }
+
+        // Summary row styling
+        $sheet->getStyle("A{$summaryRow}:U{$summaryRow}")->getFont()->setBold(true);
+        $sheet->getStyle("A{$summaryRow}:U{$summaryRow}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE2E8F0');
+        $sheet->getStyle("A{$summaryRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("N{$summaryRow}:R{$summaryRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("S{$summaryRow}:U{$summaryRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getRowDimension($summaryRow)->setRowHeight(24);
+
+        // Column widths
+        $sheet->getColumnDimension('A')->setWidth(7);
+        $sheet->getColumnDimension('B')->setWidth(14);
+        $sheet->getColumnDimension('C')->setWidth(14);
+        $sheet->getColumnDimension('D')->setWidth(12);
+        $sheet->getColumnDimension('E')->setWidth(14);
+        $sheet->getColumnDimension('F')->setWidth(24);
+        $sheet->getColumnDimension('G')->setWidth(20);
+        $sheet->getColumnDimension('H')->setWidth(20);
+        $sheet->getColumnDimension('I')->setWidth(20);
+        $sheet->getColumnDimension('J')->setWidth(28);
+        $sheet->getColumnDimension('K')->setWidth(10);
+        $sheet->getColumnDimension('L')->setWidth(10);
+        $sheet->getColumnDimension('M')->setWidth(16);
+        $sheet->getColumnDimension('N')->setWidth(11);
+        $sheet->getColumnDimension('O')->setWidth(11);
+        $sheet->getColumnDimension('P')->setWidth(12);
+        $sheet->getColumnDimension('Q')->setWidth(12);
+        $sheet->getColumnDimension('R')->setWidth(15);
+        $sheet->getColumnDimension('S')->setWidth(18);
+        $sheet->getColumnDimension('T')->setWidth(18);
+        $sheet->getColumnDimension('U')->setWidth(45);
+
         $sheet->setShowGridLines(true);
     }
 

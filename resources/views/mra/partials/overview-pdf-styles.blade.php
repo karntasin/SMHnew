@@ -10,12 +10,12 @@
     font-weight: bold;
     src: url('{{ $fontBoldUri }}') format('truetype');
 }
-@page { margin: 58px 16px 42px 16px; }
+@page { margin: 60px 16px 42px 16px; }
 * { box-sizing: border-box; font-family: 'sarabun', DejaVu Sans, sans-serif; }
 body { margin: 0; color: #0f172a; font-size: 10.5px; line-height: 1.4; }
 .page-header {
-    position: fixed; top: -44px; left: 0; right: 0;
-    border-bottom: 2px solid #4338ca; padding-bottom: 6px;
+    position: fixed; top: -48px; left: 0; right: 0;
+    border-bottom: 2px solid #4338ca; padding-bottom: 5px;
 }
 .hospital-name { font-size: 13px; font-weight: bold; color: #312e81; }
 .hospital-sub { font-size: 8.5px; color: #64748b; margin-top: 1px; }

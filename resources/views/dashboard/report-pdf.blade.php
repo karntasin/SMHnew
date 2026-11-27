@@ -258,9 +258,22 @@
 <table class="hero">
     <tr>
         <td class="hero-left">
-            <div class="eyebrow">Hospital Executive Dashboard</div>
-            <h1>รายงานสรุปภาพรวมโรงพยาบาล</h1>
-            <div class="hero-sub">ข้อมูลจาก HOSxP และระบบสนับสนุนงานบริการ</div>
+            <table style="width:100%; border-collapse:collapse;">
+                <tr>
+                    @if (!empty($hospitalLogoUri))
+                        <td style="width:56px; vertical-align:middle; padding-right:10px;">
+                            <div style="width:48px; height:48px; background:#ffffff; border-radius:8px; padding:3px; text-align:center;">
+                                <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:42px; height:42px; object-fit:contain; display:block;">
+                            </div>
+                        </td>
+                    @endif
+                    <td style="vertical-align:middle;">
+                        <div class="eyebrow">{{ $hospitalName ?? 'โรงพยาบาลค่ายสุรสิงหนาท' }} · Hospital Executive Dashboard</div>
+                        <h1>รายงานสรุปภาพรวมโรงพยาบาล</h1>
+                        <div class="hero-sub">ข้อมูลจาก HOSxP และระบบสนับสนุนงานบริการ</div>
+                    </td>
+                </tr>
+            </table>
         </td>
         <td class="hero-right">
             <div class="report-date">{{ $startDate }} - {{ $endDate }}</div>

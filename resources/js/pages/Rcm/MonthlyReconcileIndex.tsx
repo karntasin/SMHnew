@@ -134,7 +134,21 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
     const [selectedMonth, setSelectedMonth] = useState<MonthlyRow | null>(null);
     const [drillTab, setDrillTab] = useState<'c_deny' | 'stm_pending' | 'unclaimed_hosxp' | 'hemodialysis' | 'cash_cases'>('unclaimed_hosxp');
     const [drillItems, setDrillItems] = useState<any[]>([]);
+    const [drillSearch, setDrillSearch] = useState('');
     const [loadingDrill, setLoadingDrill] = useState(false);
+
+    const filteredDrillItems = drillItems.filter((item) => {
+        if (!drillSearch.trim()) return true;
+        const q = drillSearch.trim().toLowerCase();
+        const matchHn = (item.hn || '').toLowerCase().includes(q);
+        const matchName = (item.patient_name || '').toLowerCase().includes(q);
+        const matchVn = (item.vn || '').toLowerCase().includes(q);
+        const matchRep = (item.rep_no || '').toLowerCase().includes(q);
+        const matchTran = (item.tran_id || '').toLowerCase().includes(q);
+        const matchCode = (item.error_code || '').toLowerCase().includes(q);
+        const matchDept = (item.department || '').toLowerCase().includes(q);
+        return matchHn || matchName || matchVn || matchRep || matchTran || matchCode || matchDept;
+    });
 
     // Variance Analysis Modal State (อธิบายส่วนต่าง)
     const [varianceModalOpen, setVarianceModalOpen] = useState(false);
@@ -222,6 +236,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
     ) => {
         setSelectedMonth(row);
         setDrillTab(tab);
+        setDrillSearch('');
         setDrillModalOpen(true);
         setLoadingDrill(true);
 
@@ -247,6 +262,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
     const switchDrillTab = async (tab: 'c_deny' | 'stm_pending' | 'unclaimed_hosxp' | 'hemodialysis' | 'cash_cases') => {
         if (!selectedMonth) return;
         setDrillTab(tab);
+        setDrillSearch('');
         setLoadingDrill(true);
 
         try {
@@ -969,6 +985,36 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                             </button>
                         </div>
 
+                        {/* Search Bar in Modal */}
+                        <div className="px-6 py-2.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+                            <div className="relative flex-1 max-w-md">
+                                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                    type="text"
+                                    value={drillSearch}
+                                    onChange={(e) => setDrillSearch(e.target.value)}
+                                    placeholder="ค้นหาด่วนด้วย HN, ชื่อผู้ป่วย, VN, Rep No หรือ Error Code..."
+                                    className="w-full pl-9 pr-8 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition shadow-2xs"
+                                />
+                                {drillSearch && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setDrillSearch('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                                {drillSearch.trim() ? (
+                                    <span>พบ <strong className="text-slate-800">{filteredDrillItems.length}</strong> จากทั้งหมด {drillItems.length} รายการ</span>
+                                ) : (
+                                    <span>ทั้งหมด {drillItems.length} รายการ</span>
+                                )}
+                            </div>
+                        </div>
+
                         {/* Modal Body / Table */}
                         <div className="p-6 overflow-y-auto flex-1">
                             {loadingDrill ? (
@@ -979,6 +1025,10 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                             ) : drillItems.length === 0 ? (
                                 <div className="py-16 text-center text-slate-400 text-xs">
                                     ไม่พบรายการที่ตรงกับเงื่อนไขในแท็บนี้
+                                </div>
+                            ) : filteredDrillItems.length === 0 ? (
+                                <div className="py-16 text-center text-slate-400 text-xs">
+                                    ไม่พบรายการที่ตรงกับคำค้นหา &ldquo;{drillSearch}&rdquo;
                                 </div>
                             ) : drillTab === 'unclaimed_hosxp' ? (
                                 drillItems.length > 0 && drillItems[0]?.item_type === 'rate_variance' ? (
@@ -997,7 +1047,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
-                                            {drillItems.map((item, idx) => (
+                                            {filteredDrillItems.map((item, idx) => (
                                                 <tr key={idx} className="hover:bg-slate-50">
                                                     <td className="p-2.5 font-mono text-slate-800 font-medium">{item.vn}</td>
                                                     <td className="p-2.5 font-mono">{item.hn}</td>
@@ -1045,7 +1095,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
-                                            {drillItems.map((item, idx) => (
+                                            {filteredDrillItems.map((item, idx) => (
                                                 <tr key={idx} className="hover:bg-slate-50">
                                                     <td className="p-2 font-mono text-slate-800 text-[11px]">{item.vn}</td>
                                                     <td className="p-2 font-mono text-[11px]">{item.hn}</td>
@@ -1086,7 +1136,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                        {drillItems.map((item, idx) => (
+                                        {filteredDrillItems.map((item, idx) => (
                                             <tr key={idx} className="hover:bg-slate-50">
                                                 <td className="p-2.5 font-medium text-slate-800">{item.vn}</td>
                                                 <td className="p-2.5">{item.hn}</td>
@@ -1116,7 +1166,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                        {drillItems.map((item, idx) => (
+                                        {filteredDrillItems.map((item, idx) => (
                                             <tr key={idx} className="hover:bg-slate-50">
                                                 <td className="p-2.5 font-medium text-slate-800">{item.vn}</td>
                                                 <td className="p-2.5">{item.hn}</td>
@@ -1156,7 +1206,7 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                        {drillItems.map((item) => (
+                                        {filteredDrillItems.map((item) => (
                                             <tr key={item.id} className="hover:bg-slate-50">
                                                 <td className="p-2.5 font-medium text-slate-800">{item.rep_no}</td>
                                                 <td className="p-2.5 text-slate-500">{item.tran_id}</td>
@@ -1190,7 +1240,9 @@ export default function MonthlyReconcileIndex({ filters, comparison, hosxp_ready
 
                         {/* Modal Footer */}
                         <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs text-slate-500">
-                            <span>แสดง {drillItems.length} รายการ</span>
+                            <span>
+                                แสดง {filteredDrillItems.length} รายการ {drillSearch.trim() && `(กรองจากทั้งหมด ${drillItems.length} รายการ)`}
+                            </span>
                             <button
                                 type="button"
                                 onClick={() => setDrillModalOpen(false)}

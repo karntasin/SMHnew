@@ -7,8 +7,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">ศูนย์พัฒนาคุณภาพ · รายงานสรุปผลการตรวจสอบคุณภาพเวชระเบียน</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'ศูนย์พัฒนาคุณภาพ · รายงานสรุปผลการตรวจสอบคุณภาพเวชระเบียน'])
     </div>
     <div class="page-footer">
         {{ $hospitalName }} · รายงานสรุป MRA · พิมพ์เมื่อ {{ $generatedAt }}
@@ -31,6 +30,7 @@
         if ($showIpd) {
             $toc[] = ['num' => (string) $n++, 'title' => 'ผู้ป่วยใน (IPD)'];
         }
+        $toc[] = ['num' => (string) $n++, 'title' => 'รายงานผลการตรวจรายแฟ้ม (รายละเอียดทุกแฟ้ม)'];
         $toc[] = ['num' => (string) $n, 'title' => 'ลงนาม'];
     @endphp
 
@@ -201,6 +201,109 @@
             </div>
         @endif
     @endforeach
+
+    @php $chapter++; @endphp
+    <div class="section">
+        <h2>{{ $chapter }}. รายงานผลการตรวจรายแฟ้ม (รายละเอียดทุกแฟ้มที่รับการตรวจ)</h2>
+        <div class="channel-banner">
+            <div class="name">สรุปผลการตรวจทุกแฟ้มเวชระเบียน ({{ count($audits ?? []) }} แฟ้ม)</div>
+            <div style="font-size:9px;color:#475569;margin-top:2px">
+                ผ่านเกณฑ์: {{ $auditsSummary['passed_files'] ?? 0 }} แฟ้ม ({{ $auditsSummary['pass_rate'] ?? 0 }}%)
+                · ไม่ผ่านเกณฑ์: {{ $auditsSummary['failed_files'] ?? 0 }} แฟ้ม
+                · ความถูกต้องเฉลี่ย: {{ number_format((float) ($auditsSummary['avg_accuracy'] ?? 0), 1) }}%
+            </div>
+        </div>
+
+        @if (empty($audits) || count($audits) === 0)
+            <div class="empty">ไม่พบแฟ้มเวชระเบียนที่ตรวจในช่วงเวลาที่เลือก</div>
+        @else
+            <table class="data">
+                <colgroup>
+                    <col style="width:5%">
+                    <col style="width:11%">
+                    <col style="width:12%">
+                    <col style="width:18%">
+                    <col style="width:15%">
+                    <col style="width:17%">
+                    <col style="width:6%">
+                    <col style="width:8%">
+                    <col style="width:8%">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th class="center">#</th>
+                        <th>วันที่</th>
+                        <th>HN / VN/AN</th>
+                        <th>ผู้ป่วย</th>
+                        <th>แผนก / แพทย์</th>
+                        <th>การวินิจฉัย (PDX)</th>
+                        <th class="center">ประเภท</th>
+                        <th class="num">ถูกต้อง</th>
+                        <th class="center">ผลตรวจ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($audits as $idx => $case)
+                        <tr>
+                            <td class="center">{{ $idx + 1 }}</td>
+                            <td class="wrap">
+                                {{ $case['visit_date'] ? \Carbon\Carbon::parse($case['visit_date'])->format('d/m/Y') : '-' }}
+                            </td>
+                            <td class="wrap">
+                                <strong>{{ $case['hn'] }}</strong><br>
+                                <span style="font-size:7.5px;color:#64748b">{{ $case['audit_type'] === 'ipd' ? ($case['an'] ?: '-') : ($case['vn'] ?: '-') }}</span>
+                            </td>
+                            <td class="wrap">
+                                {{ $case['patient_name'] }}
+                                @if(!empty($case['pttype_name']))
+                                    <br><span style="font-size:7px;color:#64748b">{{ $case['pttype_name'] }}</span>
+                                @endif
+                            </td>
+                            <td class="wrap">
+                                {{ $case['department'] ?: '-' }}<br>
+                                <span style="font-size:7.5px;color:#475569">{{ $case['doctor_name'] ?: '-' }}</span>
+                            </td>
+                            <td class="wrap">
+                                {{ $case['pdx'] ?: '-' }}
+                                @if(!empty($case['pdx_icd10']))
+                                    <span style="font-size:7.5px;color:#6366f1">({{ $case['pdx_icd10'] }})</span>
+                                @endif
+                            </td>
+                            <td class="center">
+                                <span class="badge {{ $case['audit_type'] === 'ipd' ? 'badge-indigo' : 'badge-amber' }}">
+                                    {{ strtoupper($case['audit_type']) }}
+                                </span>
+                            </td>
+                            <td class="num {{ $accClass($case['accuracy_percentage']) }}">
+                                <strong>{{ number_format((float) $case['accuracy_percentage'], 1) }}%</strong><br>
+                                <span style="font-size:7px;color:#64748b">{{ $case['correct_items'] }}/{{ $case['total_items'] }} ข้อ</span>
+                            </td>
+                            <td class="center">
+                                @if($case['is_passed'])
+                                    <span class="badge badge-pass">ผ่าน</span>
+                                @else
+                                    <span class="badge badge-fail">ไม่ผ่าน</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr style="background:#f1f5f9;font-weight:bold">
+                        <td colspan="7" class="center">รวมผลการตรวจทั้งหมด {{ count($audits) }} แฟ้ม (ผ่าน {{ $auditsSummary['passed_files'] ?? 0 }} / ไม่ผ่าน {{ $auditsSummary['failed_files'] ?? 0 }})</td>
+                        <td class="num {{ $accClass($auditsSummary['avg_accuracy'] ?? 0) }}">{{ number_format((float) ($auditsSummary['avg_accuracy'] ?? 0), 1) }}%</td>
+                        <td class="center">
+                            @if(($auditsSummary['avg_accuracy'] ?? 0) >= 80)
+                                <span class="badge badge-pass">ผ่าน</span>
+                            @else
+                                <span class="badge badge-fail">ไม่ผ่าน</span>
+                            @endif
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        @endif
+    </div>
 
     <table class="sign-row">
         <tr>

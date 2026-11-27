@@ -29,12 +29,15 @@ interface PermissionGuideDialogProps {
     onOpenChange: (open: boolean) => void;
     type: PermissionType;
     onRetry?: () => void;
+    description?: string;
 }
 
 export function detectDeviceOS(): DeviceOS {
     if (typeof window === 'undefined') return 'desktop';
     const ua = navigator.userAgent.toLowerCase();
-    if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+    // iPadOS 13+ sends Macintosh UA in desktop mode, detect via maxTouchPoints
+    const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+    if (/iphone|ipad|ipod/.test(ua) || isIpadOs) return 'ios';
     if (/android/.test(ua)) return 'android';
     return 'desktop';
 }
@@ -44,6 +47,7 @@ export default function PermissionGuideDialog({
     onOpenChange,
     type,
     onRetry,
+    description,
 }: PermissionGuideDialogProps) {
     const [selectedOS, setSelectedOS] = useState<DeviceOS>('android');
 
@@ -68,7 +72,7 @@ export default function PermissionGuideDialog({
                                 {title}
                             </DialogTitle>
                             <DialogDescription className="text-xs text-gray-500 dark:text-gray-400">
-                                จำเป็นต้องเปิดสิทธิ์การใช้งาน{deviceName} เพื่อความปลอดภัยในการยืนยันตัวตน
+                                {description || `จำเป็นต้องเปิดสิทธิ์การใช้งาน${deviceName} เพื่อความปลอดภัยในการยืนยันตัวตน`}
                             </DialogDescription>
                         </div>
                     </div>
@@ -182,6 +186,16 @@ export default function PermissionGuideDialog({
                                         ที่หัวข้อ <strong>{deviceName} ({isCamera ? 'Camera' : 'Microphone'})</strong> ให้เลือกเป็น <strong>อนุญาต (Allow)</strong>
                                     </span>
                                 </li>
+                                {!isCamera && (
+                                    <li className="flex items-start gap-2">
+                                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-bold text-[10px]">
+                                            4
+                                        </span>
+                                        <span>
+                                            หากยังไม่ขึ้นให้ไปที่แอป <strong>การตั้งค่า (Settings) → Safari / Chrome → ไมโครโฟน</strong> และเปิดใช้งาน <strong>ป้อนตามคำบอก (Dictation)</strong> ใน <strong>ทั่วไป → แป้นพิมพ์</strong>
+                                        </span>
+                                    </li>
+                                )}
                             </ol>
                         </div>
                     )}

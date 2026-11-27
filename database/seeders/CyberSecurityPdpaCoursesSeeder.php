@@ -17,8 +17,7 @@ class CyberSecurityPdpaCoursesSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::where('email', 'admin@admin.com')->first()
-            ?? User::role('admin')->first()
+        $admin = User::role('admin')->first()
             ?? User::first();
 
         if (! $admin) {

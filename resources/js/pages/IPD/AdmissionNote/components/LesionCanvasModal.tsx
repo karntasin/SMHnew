@@ -124,7 +124,7 @@ export default function LesionCanvasModal({
     setHistory(newHistory);
   };
 
-  const getCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const getCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
@@ -136,7 +136,9 @@ export default function LesionCanvasModal({
     };
   };
 
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const startDrawing = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -183,16 +185,19 @@ export default function LesionCanvasModal({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    const pressureFactor =
+      e.pointerType === 'pen' && e.pressure > 0 ? 0.75 + e.pressure * 0.65 : 1;
+
     if (mode === 'eraser') {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = lineWidth * 3;
     } else {
       ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;
+      ctx.lineWidth = lineWidth * pressureFactor;
     }
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const draw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -204,7 +209,14 @@ export default function LesionCanvasModal({
     ctx.stroke();
   };
 
-  const stopDrawing = () => {
+  const stopDrawing = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if already released
+      }
+    }
     if (!isDrawing) return;
     setIsDrawing(false);
     const canvas = canvasRef.current;
@@ -460,11 +472,12 @@ export default function LesionCanvasModal({
                 ref={canvasRef}
                 width={CANVAS_WIDTH}
                 height={CANVAS_HEIGHT}
-                onMouseDown={startDrawing}
-                onMouseMove={draw}
-                onMouseUp={stopDrawing}
-                onMouseLeave={stopDrawing}
-                className="block max-w-full h-auto touch-none"
+                onPointerDown={startDrawing}
+                onPointerMove={draw}
+                onPointerUp={stopDrawing}
+                onPointerCancel={stopDrawing}
+                onContextMenu={(e) => e.preventDefault()}
+                className="block max-w-full h-auto touch-none select-none"
               />
             </div>
           </div>

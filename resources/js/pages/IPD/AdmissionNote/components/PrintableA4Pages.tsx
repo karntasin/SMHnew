@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { hospitalLogoUrl } from '@/lib/hospital';
 
 export interface AdmissionFormData {
   hospital_name: string;
@@ -104,9 +105,17 @@ export interface AdmissionFormData {
 
 interface PrintableA4PagesProps {
   data: AdmissionFormData;
+  hideToolbar?: boolean;
+  visiblePage?: number;
+  layoutMode?: '3' | '2' | '4';
 }
 
-export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
+export default function PrintableA4Pages({
+  data,
+  hideToolbar = false,
+  visiblePage,
+  layoutMode,
+}: PrintableA4PagesProps) {
   // Check abnormal vitals for red/bold highlight
   const tVal = parseFloat(data.vital_signs.temperature);
   const isTAbnormal = !isNaN(tVal) && (tVal >= 37.8 || tVal < 36.0);
@@ -140,37 +149,56 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
   // - '3': 3 หน้ามาตรฐาน (แนะนำสูงสุด) - สวยงาม ไม่ล้น ไม่เบียด
   // - '2': 2 หน้ากระชับ - รวม ROS และ PE เข้าด้วยกันเมื่อข้อมูลสั้น
   // - '4': 4 หน้า - เมื่อ Lab และแผนการรักษายาวมาก
-  const [pageLayoutMode, setPageLayoutMode] = useState<'3' | '2' | '4'>('3');
+  const [internalLayoutMode, setInternalLayoutMode] = useState<'3' | '2' | '4'>(layoutMode ?? '3');
+  const pageLayoutMode = layoutMode ?? internalLayoutMode;
+  const setPageLayoutMode = setInternalLayoutMode;
+  const rootRef = React.useRef<HTMLDivElement>(null);
 
   const totalPages = pageLayoutMode === '2' ? 2 : pageLayoutMode === '4' ? 4 : 3;
+
+  React.useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const sheets = root.querySelectorAll<HTMLElement>('.a4-page');
+    sheets.forEach((el, idx) => {
+      el.style.display = !visiblePage || idx + 1 === visiblePage ? '' : 'none';
+    });
+  }, [visiblePage, pageLayoutMode, data]);
 
   // Reusable Page Header with Patient Info & 50x25mm Sticker Box (Repeated on Every Page)
   const renderHeader = (currentPage: number, pageCount: number) => (
     <div className="border-2 border-black rounded p-2 mb-2 bg-white text-black shrink-0">
-      <div className="flex justify-between items-center border-b border-black pb-1 mb-1.5">
-        <div className="flex items-center space-x-2.5">
-          <div>
-            <div className="text-[10pt] font-bold text-gray-900 leading-tight">
-              {data.hospital_name || 'โรงพยาบาลค่ายสุรสิงหนาท'}
-            </div>
-            <div className="flex items-center space-x-2">
-              <span className="text-sarabun-title whitespace-nowrap">
-                แบบบันทึกการรับผู้ป่วยไว้ในโรงพยาบาล (Admission Note)
+      <div className="flex justify-between items-center gap-3 border-b border-black pb-1.5 mb-1.5">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <img
+            src={hospitalLogoUrl()}
+            alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท"
+            className="w-10 h-10 object-contain shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10pt] font-bold text-gray-900 leading-tight">
+                {data.hospital_name || 'โรงพยาบาลค่ายสุรสิงหนาท'}
               </span>
-              <span className="text-[8.5pt] bg-slate-100 border border-slate-500 px-1.5 py-0.2 rounded font-bold whitespace-nowrap">
+              <span className="text-[8pt] bg-slate-100 border border-slate-500 px-1.5 py-0.2 rounded font-bold whitespace-nowrap leading-tight">
                 หน้า {currentPage} จาก {pageCount}
               </span>
             </div>
+            <div className="text-sarabun-title leading-tight mt-0.5">
+              แบบบันทึกการรับผู้ป่วยไว้ในโรงพยาบาล (Admission Note)
+            </div>
           </div>
         </div>
-        <div className="text-sarabun-body whitespace-nowrap font-normal flex items-center pr-1.5 text-[9.5pt]">
-          <span>
-            วันที่: <strong className="dotted-line-text min-w-[72px] text-center inline-block">{data.admit_date || '-'}</strong>
-          </span>
-          <span className="ml-2">
-            เวลา: <strong className="dotted-line-text inline-block min-w-[40px] text-center">{data.admit_time || '-'}</strong>
-          </span>
-          <span className="ml-1">น.</span>
+        <div className="text-sarabun-body whitespace-nowrap font-normal shrink-0 text-right text-[9pt] leading-snug space-y-0.5">
+          <div>
+            <span>วันที่:</span>{' '}
+            <strong className="dotted-line-text min-w-[74px] text-center inline-block">{data.admit_date || '-'}</strong>
+          </div>
+          <div>
+            <span>เวลา:</span>{' '}
+            <strong className="dotted-line-text min-w-[54px] text-center inline-block">{data.admit_time || '-'}</strong>{' '}
+            <span>น.</span>
+          </div>
         </div>
       </div>
 
@@ -298,9 +326,9 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
   );
 
   return (
-    <div id="printArea" className="w-[210mm] max-w-full space-y-6 text-black print:space-y-0 print:m-0 print:p-0">
+    <div ref={rootRef} id="printArea" className="w-[210mm] max-w-full space-y-6 text-black print:space-y-0 print:m-0 print:p-0">
       {/* Layout Control Toolbar (Screen Preview Only) */}
-      <div className="no-print bg-slate-900/90 text-white p-3 rounded-lg flex items-center justify-between text-xs shadow-md border border-slate-700">
+      <div className={hideToolbar ? 'hidden' : 'no-print bg-slate-900/90 text-white p-3 rounded-lg flex items-center justify-between text-xs shadow-md border border-slate-700'}>
         <div className="flex items-center space-x-2">
           <span className="font-semibold text-slate-300">รูปแบบการจัดหน้าเอกสาร:</span>
           <div className="inline-flex rounded-md shadow-xs bg-slate-800 p-0.5 border border-slate-600">
@@ -522,7 +550,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
           </div>
 
           {/* Chief Complaint */}
-          <div className="mb-1.5">
+          <div className="mb-1.5" data-ipd-field="chief_complaint">
             <div className="text-sarabun-heading mb-0.5">Chief complaint :</div>
             <div className="text-sarabun-body dotted-multiline font-semibold">
               {data.chief_complaint || '-'}
@@ -530,7 +558,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
           </div>
 
           {/* Present Illness */}
-          <div className="mb-1.5">
+          <div className="mb-1.5" data-ipd-field="present_illness">
             <div className="text-sarabun-heading mb-0.5">Present illness :</div>
             <div className="text-sarabun-body dotted-multiline">
               {data.present_illness || '-'}
@@ -836,7 +864,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
             {renderHeader(3, totalPages)}
 
             {/* Investigations / Lab */}
-            <div className="mb-3 pt-1 border-t border-black text-sarabun-sub">
+            <div className="mb-3 pt-1 border-t border-black text-sarabun-sub" data-ipd-field="labs_text">
               <div className="text-sarabun-heading mb-1.5">Investigations / Lab :</div>
               <div className="space-y-1">
                 {labLines.length > 0 ? (
@@ -863,7 +891,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
 
             {/* Problem list & Provisional Diagnosis */}
             <div className="grid grid-cols-2 gap-x-5 mb-3 pt-2 border-t border-black text-sarabun-body">
-              <div>
+              <div data-ipd-field="problem_list">
                 <div className="text-sarabun-heading mb-1.5">Problem list :</div>
                 <div className="space-y-1 font-medium text-sarabun-sub">
                   {problemLines.length > 0 ? (
@@ -879,7 +907,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
                   )}
                 </div>
               </div>
-              <div>
+              <div data-ipd-field="provisional_diagnosis">
                 <div className="text-sarabun-heading mb-1.5">Provisional diagnosis :</div>
                 <div className="space-y-1 font-bold text-sarabun-sub">
                   {provLines.length > 0 ? (
@@ -898,7 +926,7 @@ export default function PrintableA4Pages({ data }: PrintableA4PagesProps) {
             </div>
 
             {/* Plan of Management */}
-            <div className="mb-3 pt-2 border-t border-black text-sarabun-body flex-1">
+            <div className="mb-3 pt-2 border-t border-black text-sarabun-body flex-1" data-ipd-field="plan_of_management">
               <div className="text-sarabun-heading mb-1.5">Plan of Management :</div>
               <div className="space-y-1 text-sarabun-sub">
                 {planLines.length > 0 ? (

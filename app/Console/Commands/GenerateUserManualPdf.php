@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Data\UserGuideData;
 use App\Models\SettingApp;
+use App\Support\HospitalLogo;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -38,9 +39,9 @@ class GenerateUserManualPdf extends Command
 
         $setting = SettingApp::first();
         $appName = $setting?->nama_app ?? UserGuideData::appName();
-        $logoDataUri = null;
+        $logoDataUri = HospitalLogo::dataUri();
 
-        if ($setting?->logo && file_exists(public_path('storage/'.$setting->logo))) {
+        if (! $logoDataUri && $setting?->logo && file_exists(public_path('storage/'.$setting->logo))) {
             $logoPath = public_path('storage/'.$setting->logo);
             $mime = mime_content_type($logoPath) ?: 'image/png';
             $logoDataUri = 'data:'.$mime.';base64,'.base64_encode(file_get_contents($logoPath));

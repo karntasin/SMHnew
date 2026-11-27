@@ -394,6 +394,10 @@
         font-family: var(--font-sans) !important;
     }
 
+    .no-print {
+        display: none !important;
+    }
+
     table {
         page-break-inside: auto;
         border-collapse: collapse !important;
@@ -509,4 +513,66 @@
 .no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+}
+
+/* AI Reading Book Cartoon Animations */
+@keyframes bookPageFlip {
+    0%, 100% {
+        transform: rotateY(0deg);
+    }
+    50% {
+        transform: rotateY(-180deg);
+    }
+}
+
+@keyframes laserScan {
+    0% {
+        top: 15%;
+        opacity: 0.3;
+    }
+    50% {
+        top: 85%;
+        opacity: 0.9;
+    }
+    100% {
+        top: 15%;
+        opacity: 0.3;
+    }
+}
+
+@keyframes characterBob {
+    0%, 100% {
+        transform: translateY(0px) rotate(0deg);
+    }
+    50% {
+        transform: translateY(-5px) rotate(1deg);
+    }
+}
+
+@keyframes floatStar {
+    0%, 100% {
+        transform: scale(0.8) translateY(0);
+        opacity: 0.6;
+    }
+    50% {
+        transform: scale(1.1) translateY(-6px);
+        opacity: 1;
+    }
+}
+
+.animate-book-flip {
+    animation: bookPageFlip 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    transform-origin: left center;
+}
+
+.animate-laser-scan {
+    animation: laserScan 2.4s ease-in-out infinite;
+}
+
+.animate-character-bob {
+    animation: characterBob 2.6s ease-in-out infinite;
+}
+
+.animate-float-star {
+    animation: floatStar 1.8s ease-in-out infinite;
 }

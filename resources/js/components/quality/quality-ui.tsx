@@ -3,7 +3,7 @@ import { Head, Link } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { LucideIcon } from 'lucide-react';
+import { LucideIcon, FileText } from 'lucide-react';
 
 /*
  * ชุด UI กลางของโมดูลภายใต้ศูนย์พัฒนาคุณภาพ — generalize มาจาก resources/js/pages/Im/ui.tsx
@@ -207,21 +207,21 @@ export interface QualityTab {
 }
 
 export function QualitySubNav({
-    tone,
+    tone = 'emerald',
     workspaceLabel,
     workspaceBadge,
     tabs,
     active,
     columnsClass,
 }: {
-    tone: QualityTone;
+    tone?: QualityTone;
     workspaceLabel: string;
     workspaceBadge?: string;
     tabs: QualityTab[];
     active: string;
     columnsClass?: string;
 }) {
-    const t = TONES[tone];
+    const t = TONES[tone] ?? TONES.emerald;
     const cols = columnsClass ?? (tabs.length >= 5 ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5' : `sm:grid-cols-2 xl:grid-cols-${Math.min(tabs.length, 4)}`);
 
     return (
@@ -281,29 +281,30 @@ export function QualitySubNav({
 /* ---------- Page shell ---------- */
 
 export function QualityPage({
-    tone,
+    tone = 'emerald',
     title,
     subtitle,
     badge,
-    icon: Icon,
+    icon: Icon = FileText,
     actions,
     breadcrumbs,
     headTitle,
     subNav,
     children,
 }: {
-    tone: QualityTone;
+    tone?: QualityTone;
     title: string;
     subtitle?: string;
     badge?: string;
-    icon: LucideIcon;
+    icon?: LucideIcon;
     actions?: React.ReactNode;
     breadcrumbs: { title: string; href: string }[];
     headTitle?: string;
     subNav?: React.ReactNode;
     children: React.ReactNode;
 }) {
-    const t = TONES[tone];
+    const t = TONES[tone] ?? TONES.emerald;
+    const IconComponent = Icon ?? FileText;
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -315,7 +316,7 @@ export function QualityPage({
                         <div className="flex flex-wrap items-center justify-between gap-4">
                             <div className="flex items-center gap-4">
                                 <div className={cn('flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-lg', t.iconBox)}>
-                                    <Icon className="h-7 w-7" />
+                                    <IconComponent className="h-7 w-7" />
                                 </div>
                                 <div>
                                     {badge && (
@@ -360,25 +361,33 @@ const STAT_TONES: Record<string, string> = {
 
 export function StatCard({
     label,
+    title,
     value,
     sub,
+    subtitle,
     icon: Icon,
     tone = 'sky',
 }: {
-    label: string;
+    label?: string;
+    title?: string;
     value: React.ReactNode;
     sub?: string;
+    subtitle?: string;
     icon: LucideIcon;
-    tone?: keyof typeof STAT_TONES;
+    tone?: keyof typeof STAT_TONES | string;
 }) {
+    const displayLabel = label ?? title ?? '';
+    const displaySub = sub ?? subtitle;
+    const toneClass = (tone && STAT_TONES[tone]) ? STAT_TONES[tone] : STAT_TONES.sky;
+
     return (
         <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-sm">
-            <div className={cn('mb-3 flex h-10 w-10 items-center justify-center rounded-xl', STAT_TONES[tone])}>
+            <div className={cn('mb-3 flex h-10 w-10 items-center justify-center rounded-xl', toneClass)}>
                 <Icon className="h-5 w-5" />
             </div>
             <div className="text-2xl font-bold text-slate-900">{value}</div>
-            <div className="text-xs font-medium text-slate-500">{label}</div>
-            {sub && <div className="text-[11px] text-slate-400">{sub}</div>}
+            <div className="text-xs font-medium text-slate-500">{displayLabel}</div>
+            {displaySub && <div className="text-[11px] text-slate-400">{displaySub}</div>}
         </div>
     );
 }
@@ -462,9 +471,27 @@ export function Field({
     );
 }
 
-export function StatusPill({ label, className }: { label: string; className: string }) {
+const PILL_STATUS_MAP: Record<string, string> = {
+    success: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    warning: 'bg-amber-50 text-amber-700 border-amber-200',
+    danger: 'bg-rose-50 text-rose-700 border-rose-200',
+    error: 'bg-rose-50 text-rose-700 border-rose-200',
+    info: 'bg-sky-50 text-sky-700 border-sky-200',
+    slate: 'bg-slate-50 text-slate-700 border-slate-200',
+};
+
+export function StatusPill({
+    label,
+    className,
+    status,
+}: {
+    label?: string;
+    className?: string;
+    status?: string;
+}) {
+    const statusClass = status && PILL_STATUS_MAP[status] ? PILL_STATUS_MAP[status] : '';
     return (
-        <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold', className)}>
+        <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold', statusClass, className)}>
             {label}
         </span>
     );

@@ -148,107 +148,171 @@ class HosxpService
                 return null;
             }
 
-            // แปลงวันเกิดเป็นวันที่ไทยและคำนวณอายุ
-            $birthday = $patient->birthday;
-            $birthdateThai = null;
-            $age = null;
-            $ageText = null;
-            
-            if ($birthday) {
-                try {
-                    $birthDate = \Carbon\Carbon::parse($birthday);
-                    $now = \Carbon\Carbon::now();
-                    
-                    // คำนวณอายุ (แสดงแค่จำนวนปี ไม่มีทศนิยม)
-                    $ageYears = (int) $birthDate->diffInYears($now);
-                    
-                    $age = $ageYears;
-                    $ageText = $ageYears . ' ปี';
-                    
-                    // แปลงเป็นวันที่ไทย (พ.ศ.)
-                    $thaiMonths = [
-                        1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
-                        5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
-                        9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม'
-                    ];
-                    $thaiYear = $birthDate->year + 543;
-                    $birthdateThai = $birthDate->day . ' ' . $thaiMonths[$birthDate->month] . ' ' . $thaiYear;
-                } catch (\Exception $e) {
-                    Log::warning('Cannot parse birthday: ' . $e->getMessage());
-                }
-            }
-
-            $moopart = $patient->moopart ?? null;
-            $fullAddress = trim(implode(' ', array_filter([
-                $patient->addrpart ?: null,
-                $moopart !== null && $moopart !== '' ? 'หมู่ ' . $moopart : null,
-                $patient->road ?: null,
-            ])));
-
-            // แปลงรหัสที่อยู่เป็นชื่อ (thaiaddress) ถ้ามีตาราง
-            $addressName = null;
-            try {
-                if (Schema::connection('hosxp')->hasTable('thaiaddress') && $patient->chwpart) {
-                    $province = DB::connection('hosxp')->table('thaiaddress')
-                        ->where('chwpart', $patient->chwpart)
-                        ->where('amppart', '00')
-                        ->where('tmbpart', '00')
-                        ->value('name');
-                    $amphur = DB::connection('hosxp')->table('thaiaddress')
-                        ->where('chwpart', $patient->chwpart)
-                        ->where('amppart', $patient->amppart)
-                        ->where('tmbpart', '00')
-                        ->value('name');
-                    $tambon = DB::connection('hosxp')->table('thaiaddress')
-                        ->where('chwpart', $patient->chwpart)
-                        ->where('amppart', $patient->amppart)
-                        ->where('tmbpart', $patient->tmbpart)
-                        ->value('name');
-                    $addressName = trim(implode(' ', array_filter([
-                        $fullAddress ?: null,
-                        $tambon ? 'ต.' . $tambon : null,
-                        $amphur ? 'อ.' . $amphur : null,
-                        $province ? 'จ.' . $province : null,
-                    ])));
-                }
-            } catch (\Exception $e) {
-                // ignore address name resolve
-            }
-
-            return [
-                'hn' => $this->normalizeHn($patient->hn),
-                'cid' => $patient->cid !== null && $patient->cid !== '' ? (string) $patient->cid : null,
-                'pname' => $patient->pname,
-                'fname' => $patient->fname,
-                'lname' => $patient->lname,
-                'patient_name' => trim($patient->pname . $patient->fname . ' ' . $patient->lname),
-                'birthday' => $birthday,
-                'birthdate' => $birthday, // alias
-                'birthdate_thai' => $birthdateThai,
-                'age' => $age,
-                'age_text' => $ageText,
-                'sex' => $patient->sex,
-                'drugallergy' => $patient->drugallergy,
-                'bloodgrp' => $patient->bloodgrp ?? null,
-                'bloodgroup_rh' => $patient->bloodgroup_rh ?? null,
-                'informname' => $patient->informname ?? null,
-                'informrelation' => $patient->informrelation ?? null,
-                'informtel' => $patient->informtel ?? null,
-                'informaddr' => $patient->informaddr ?? null,
-                'hometel' => $patient->hometel ?? null,
-                'addrpart' => $patient->addrpart,
-                'moopart' => $moopart,
-                'mession' => $patient->mession ?? null,
-                'road' => $patient->road,
-                'chwpart' => $patient->chwpart,
-                'amppart' => $patient->amppart,
-                'tmbpart' => $patient->tmbpart,
-                'full_address' => $addressName ?: $fullAddress,
-            ];
+            return $this->formatPatientRecord($patient);
         } catch (\Exception $e) {
             Log::error('HosxpService::findPatient error: ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * ค้นหารายชื่อผู้ป่วยจาก HOSxP ด้วย HN, เลขบัตรประชาชน (CID) หรือ ชื่อ-นามสกุล
+     */
+    public function searchPatients(string $term, int $limit = 20): array
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return [];
+        }
+
+        try {
+            $this->notePatientLookup();
+            $query = Patient::query();
+
+            if (ctype_digit($term)) {
+                $paddedHn = $this->normalizeHn($term);
+                $query->where(function ($q) use ($term, $paddedHn) {
+                    $q->where('hn', $term)
+                      ->orWhere('hn', $paddedHn)
+                      ->orWhere('cid', $term);
+                });
+            } else {
+                // ค้นหาจากชื่อ-นามสกุล
+                $parts = preg_split('/\s+/', $term, -1, PREG_SPLIT_NO_EMPTY);
+                if (count($parts) >= 2) {
+                    $fname = $parts[0];
+                    $lname = $parts[1];
+                    $query->where(function ($q) use ($fname, $lname) {
+                        $q->where(function ($sub) use ($fname, $lname) {
+                            $sub->where('fname', 'like', "{$fname}%")
+                                ->where('lname', 'like', "{$lname}%");
+                        })->orWhere(DB::raw("CONCAT(COALESCE(pname,''), fname, ' ', lname)"), 'like', "%{$fname}%{$lname}%");
+                    });
+                } else {
+                    $query->where(function ($q) use ($term) {
+                        $q->where('fname', 'like', "{$term}%")
+                          ->orWhere('lname', 'like', "{$term}%")
+                          ->orWhere('fname', 'like', "%{$term}%")
+                          ->orWhere('lname', 'like', "%{$term}%")
+                          ->orWhere(DB::raw("CONCAT(COALESCE(pname,''), fname, ' ', lname)"), 'like', "%{$term}%");
+                    });
+                }
+            }
+
+            $patients = $query->limit(min(max($limit, 5), 50))->get();
+
+            $results = [];
+            foreach ($patients as $p) {
+                $results[] = $this->formatPatientRecord($p);
+            }
+
+            return $results;
+        } catch (\Throwable $e) {
+            Log::error('HosxpService::searchPatients error: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * แปลง Model Patient เป็น array โครงสร้างสมบูรณ์
+     */
+    public function formatPatientRecord(Patient $patient): array
+    {
+        // แปลงวันเกิดเป็นวันที่ไทยและคำนวณอายุ
+        $birthday = $patient->birthday;
+        $birthdateThai = null;
+        $age = null;
+        $ageText = null;
+        
+        if ($birthday) {
+            try {
+                $birthDate = \Carbon\Carbon::parse($birthday);
+                $now = \Carbon\Carbon::now();
+                
+                $ageYears = (int) $birthDate->diffInYears($now);
+                $age = $ageYears;
+                $ageText = $ageYears . ' ปี';
+                
+                $thaiMonths = [
+                    1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
+                    5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
+                    9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม'
+                ];
+                $thaiYear = $birthDate->year + 543;
+                $birthdateThai = $birthDate->day . ' ' . $thaiMonths[$birthDate->month] . ' ' . $thaiYear;
+            } catch (\Exception $e) {
+                Log::warning('Cannot parse birthday: ' . $e->getMessage());
+            }
+        }
+
+        $moopart = $patient->moopart ?? null;
+        $fullAddress = trim(implode(' ', array_filter([
+            $patient->addrpart ?: null,
+            $moopart !== null && $moopart !== '' ? 'หมู่ ' . $moopart : null,
+            $patient->road ?: null,
+        ])));
+
+        // แปลงรหัสที่อยู่เป็นชื่อ (thaiaddress) ถ้ามีตาราง
+        $addressName = null;
+        try {
+            if (Schema::connection('hosxp')->hasTable('thaiaddress') && $patient->chwpart) {
+                $province = DB::connection('hosxp')->table('thaiaddress')
+                    ->where('chwpart', $patient->chwpart)
+                    ->where('amppart', '00')
+                    ->where('tmbpart', '00')
+                    ->value('name');
+                $amphur = DB::connection('hosxp')->table('thaiaddress')
+                    ->where('chwpart', $patient->chwpart)
+                    ->where('amppart', $patient->amppart)
+                    ->where('tmbpart', '00')
+                    ->value('name');
+                $tambon = DB::connection('hosxp')->table('thaiaddress')
+                    ->where('chwpart', $patient->chwpart)
+                    ->where('amppart', $patient->amppart)
+                    ->where('tmbpart', $patient->tmbpart)
+                    ->value('name');
+                $addressName = trim(implode(' ', array_filter([
+                    $fullAddress ?: null,
+                    $tambon ? 'ต.' . $tambon : null,
+                    $amphur ? 'อ.' . $amphur : null,
+                    $province ? 'จ.' . $province : null,
+                ])));
+            }
+        } catch (\Exception $e) {
+            // ignore address name resolve
+        }
+
+        return [
+            'hn' => $this->normalizeHn($patient->hn),
+            'cid' => $patient->cid !== null && $patient->cid !== '' ? (string) $patient->cid : null,
+            'pname' => $patient->pname,
+            'fname' => $patient->fname,
+            'lname' => $patient->lname,
+            'patient_name' => trim(($patient->pname ?? '') . ($patient->fname ?? '') . ' ' . ($patient->lname ?? '')),
+            'name' => trim(($patient->pname ?? '') . ($patient->fname ?? '') . ' ' . ($patient->lname ?? '')),
+            'birthday' => $birthday,
+            'birthdate' => $birthday,
+            'birthdate_thai' => $birthdateThai,
+            'age' => $age,
+            'age_text' => $ageText,
+            'sex' => $patient->sex,
+            'drugallergy' => $patient->drugallergy,
+            'bloodgrp' => $patient->bloodgrp ?? null,
+            'bloodgroup_rh' => $patient->bloodgroup_rh ?? null,
+            'informname' => $patient->informname ?? null,
+            'informrelation' => $patient->informrelation ?? null,
+            'informtel' => $patient->informtel ?? null,
+            'informaddr' => $patient->informaddr ?? null,
+            'hometel' => $patient->hometel ?? null,
+            'addrpart' => $patient->addrpart,
+            'moopart' => $moopart,
+            'mession' => $patient->mession ?? null,
+            'road' => $patient->road,
+            'chwpart' => $patient->chwpart,
+            'amppart' => $patient->amppart,
+            'tmbpart' => $patient->tmbpart,
+            'full_address' => $addressName ?: $fullAddress,
+        ];
     }
 
     /**

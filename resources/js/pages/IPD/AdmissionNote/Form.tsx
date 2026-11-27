@@ -18,11 +18,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { VoiceTextarea, VoiceTextInput } from '@/components/voice';
 import PrintableA4Pages, { AdmissionFormData } from './components/PrintableA4Pages';
 import LesionCanvasModal from './components/LesionCanvasModal';
 import HosxpPatientPicker, { AdmissionItem } from './components/HosxpPatientPicker';
 import DoctorPicker, { DoctorItem } from './components/DoctorPicker';
+import DoctorVoicePermissionBar from '../components/DoctorVoicePermissionBar';
+import { hospitalLogoUrl } from '@/lib/hospital';
 
 interface FormProps {
   initialData?: any;
@@ -489,10 +491,10 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
             <div className="hidden md:flex items-center space-x-1.5 text-xs text-slate-400">
               <button 
                 type="button"
-                onClick={() => handleNavigate('/ipd', 'Doctor Portal')}
+                onClick={() => handleNavigate('/ipd', 'Doctor IPD')}
                 className="hover:text-slate-200 hover:underline cursor-pointer"
               >
-                Doctor
+                Doctor IPD
               </button>
               <span>/</span>
               <button 
@@ -583,6 +585,8 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
         <div className="flex-1 flex overflow-hidden print:block print:overflow-visible">
           {/* Left Column: Form Editor */}
           <aside className="w-[560px] lg:w-[620px] xl:w-[680px] shrink-0 bg-slate-100 border-r border-slate-300 overflow-y-auto p-4 space-y-4 no-print print:hidden text-slate-800 text-xs">
+            <DoctorVoicePermissionBar compact />
+
             <div className="bg-blue-50 border-l-4 border-blue-600 p-2.5 rounded text-blue-900 text-xs leading-relaxed flex items-start space-x-2">
               <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <span>
@@ -593,7 +597,14 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
             {/* 1. ข้อมูลผู้ป่วยแรกรับ */}
             <div className="bg-white p-3.5 rounded-lg shadow-sm border border-slate-200 space-y-3">
               <div className="font-bold text-slate-900 border-b pb-1.5 text-sm flex items-center justify-between">
-                <span>1. ข้อมูลผู้ป่วยแรกรับ</span>
+                <div className="flex items-center space-x-2">
+                  <img
+                    src={hospitalLogoUrl()}
+                    alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท"
+                    className="w-6 h-6 object-contain shrink-0 rounded"
+                  />
+                  <span>1. ข้อมูลผู้ป่วยแรกรับ</span>
+                </div>
                 <span className="text-xs text-slate-500 font-normal">Header Profile</span>
               </div>
 
@@ -758,22 +769,22 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
 
               <div>
                 <label className="font-medium text-slate-700 block mb-0.5">Chief Complaint (อาการสำคัญและระยะเวลา)</label>
-                <Textarea
+                <VoiceTextarea
                   rows={2}
                   value={formData.chief_complaint}
-                  onChange={(e) => updateField('chief_complaint', e.target.value)}
-                  placeholder="พิมพ์อาการสำคัญและระยะเวลา..."
+                  onChange={(val) => updateField('chief_complaint', val)}
+                  placeholder="พิมพ์หรือพูดอาการสำคัญและระยะเวลา..."
                   className="bg-white text-xs"
                 />
               </div>
 
               <div>
-                <label className="font-medium text-slate-700 block mb-0.5">Present Illness (พิมพ์ข้อความยาวต่อเนื่องได้)</label>
-                <Textarea
+                <label className="font-medium text-slate-700 block mb-0.5">Present Illness (พิมพ์หรือพูดประวัติปัจจุบันต่อเนื่องได้)</label>
+                <VoiceTextarea
                   rows={4}
                   value={formData.present_illness}
-                  onChange={(e) => updateField('present_illness', e.target.value)}
-                  placeholder="พิมพ์ประวัติปัจจุบันต่อเนื่อง..."
+                  onChange={(val) => updateField('present_illness', val)}
+                  placeholder="พิมพ์หรือพูดประวัติปัจจุบันต่อเนื่อง..."
                   className="bg-white text-xs"
                 />
               </div>
@@ -801,10 +812,10 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.prev_treatment_opt === 'had' && (
-                  <Textarea
+                  <VoiceTextarea
                     rows={2}
                     value={formData.prev_treatment_detail}
-                    onChange={(e) => updateField('prev_treatment_detail', e.target.value)}
+                    onChange={(val) => updateField('prev_treatment_detail', val)}
                     placeholder="ระบุการรักษาที่ได้รับมาก่อนมา รพ. (เช่น ได้รับยา, พ่นยา)..."
                     className="bg-white text-xs"
                   />
@@ -851,9 +862,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.allergy_opt === 'yes' && (
-                  <Input
+                  <VoiceTextInput
                     value={formData.allergy_detail}
-                    onChange={(e) => updateField('allergy_detail', e.target.value)}
+                    onChange={(val) => updateField('allergy_detail', val)}
                     placeholder="ระบุชื่อยาหรือสารที่แพ้และอาการ..."
                     className="bg-white text-xs border-red-300 text-red-700 font-medium"
                   />
@@ -884,9 +895,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.pmh_opt === 'yes' && (
-                  <Input
+                  <VoiceTextInput
                     value={formData.pmh_detail}
-                    onChange={(e) => updateField('pmh_detail', e.target.value)}
+                    onChange={(val) => updateField('pmh_detail', val)}
                     className="bg-white text-xs"
                   />
                 )}
@@ -916,9 +927,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.surg_opt === 'yes' && (
-                  <Input
+                  <VoiceTextInput
                     value={formData.surg_detail}
-                    onChange={(e) => updateField('surg_detail', e.target.value)}
+                    onChange={(val) => updateField('surg_detail', val)}
                     placeholder="ระบุการผ่าตัดและระยะเวลา..."
                     className="bg-white text-xs"
                   />
@@ -949,9 +960,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.med_opt === 'yes' && (
-                  <Input
+                  <VoiceTextInput
                     value={formData.med_detail}
-                    onChange={(e) => updateField('med_detail', e.target.value)}
+                    onChange={(val) => updateField('med_detail', val)}
                     className="bg-white text-xs"
                   />
                 )}
@@ -982,9 +993,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                     </label>
                   </div>
                   {formData.smoke_opt === 'yes' && (
-                    <Input
+                    <VoiceTextInput
                       value={formData.smoke_detail}
-                      onChange={(e) => updateField('smoke_detail', e.target.value)}
+                      onChange={(val) => updateField('smoke_detail', val)}
                       placeholder="เช่น < 10 มวน/วัน"
                       className="bg-white text-xs"
                     />
@@ -1014,9 +1025,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                     </label>
                   </div>
                   {formData.alcohol_opt === 'yes' && (
-                    <Input
+                    <VoiceTextInput
                       value={formData.alcohol_detail}
-                      onChange={(e) => updateField('alcohol_detail', e.target.value)}
+                      onChange={(val) => updateField('alcohol_detail', val)}
                       placeholder="เช่น เบียร์ 1-2 ป๋อง/วัน"
                       className="bg-white text-xs"
                     />
@@ -1047,9 +1058,9 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                   </label>
                 </div>
                 {formData.fh_opt === 'yes' && (
-                  <Input
+                  <VoiceTextInput
                     value={formData.fh_detail}
-                    onChange={(e) => updateField('fh_detail', e.target.value)}
+                    onChange={(val) => updateField('fh_detail', val)}
                     className="bg-white text-xs"
                   />
                 )}
@@ -1109,9 +1120,10 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                         />
                         <span>A</span>
                       </label>
-                      <Input
+                      <VoiceTextInput
                         value={txt}
-                        onChange={(e) => updateRos(sys.key, undefined, e.target.value)}
+                        onChange={(val) => updateRos(sys.key, undefined, val)}
+                        containerClassName="flex-1"
                         className={`h-7 py-1 text-xs bg-white ${stat === 'a' ? 'font-semibold border-amber-400' : ''}`}
                       />
                     </div>
@@ -1253,9 +1265,10 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                         />
                         <span>A</span>
                       </label>
-                      <Input
+                      <VoiceTextInput
                         value={txt}
-                        onChange={(e) => updatePe(sys.key, undefined, e.target.value)}
+                        onChange={(val) => updatePe(sys.key, undefined, val)}
+                        containerClassName="flex-1"
                         className={`h-7 py-1 text-xs bg-white ${stat === 'a' ? 'font-semibold border-amber-400' : ''}`}
                       />
                     </div>
@@ -1346,11 +1359,11 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
                     ))}
                   </div>
                 </div>
-                <Textarea
+                <VoiceTextarea
                   rows={4}
                   value={formData.labs_text}
-                  onChange={(e) => updateField('labs_text', e.target.value)}
-                  placeholder="พิมพ์รายการตรวจและผลแลป..."
+                  onChange={(val) => updateField('labs_text', val)}
+                  placeholder="พิมพ์หรือพูดรายการตรวจและผลแลป..."
                   className="bg-white font-mono text-xs"
                 />
               </div>
@@ -1363,20 +1376,20 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
               </div>
               <div>
                 <label className="font-medium text-slate-700 block mb-0.5">Problem list (บรรทัดละ 1 ข้อ)</label>
-                <Textarea
+                <VoiceTextarea
                   rows={3}
                   value={formData.problem_list}
-                  onChange={(e) => updateField('problem_list', e.target.value)}
+                  onChange={(val) => updateField('problem_list', val)}
                   placeholder="1. Acute headache..."
                   className="bg-white text-xs"
                 />
               </div>
               <div>
                 <label className="font-medium text-slate-700 block mb-0.5">Provisional Diagnosis (บรรทัดละ 1 ข้อ)</label>
-                <Textarea
+                <VoiceTextarea
                   rows={3}
                   value={formData.provisional_diagnosis}
-                  onChange={(e) => updateField('provisional_diagnosis', e.target.value)}
+                  onChange={(val) => updateField('provisional_diagnosis', val)}
                   placeholder="1. Essential hypertension..."
                   className="bg-white text-xs"
                 />
@@ -1390,10 +1403,10 @@ Minerals & Lipid : Mg 1.21 mg/dL (HypoMg), P 2.05 mg/dL (HypoP), Ca 8.18 mg/dL |
               </div>
               <div>
                 <label className="font-medium text-slate-700 block mb-0.5">Plan of Management (Bullet ละ 1 ข้อ)</label>
-                <Textarea
+                <VoiceTextarea
                   rows={4}
                   value={formData.plan_of_management}
-                  onChange={(e) => updateField('plan_of_management', e.target.value)}
+                  onChange={(val) => updateField('plan_of_management', val)}
                   placeholder="• Admit ward, IV hydration..."
                   className="bg-white text-xs"
                 />

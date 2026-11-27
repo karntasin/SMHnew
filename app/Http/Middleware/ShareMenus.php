@@ -55,6 +55,18 @@ class ShareMenus
                             }
                         }
 
+                        // Director Inbox menu: เฉพาะตำแหน่งผู้อำนวยการ และ admin/superUser เท่านั้น
+                        if ($menu->route === 'documents.director.index') {
+                            $isDirector = $user->hasAnyRole(['boss', 'Boss'])
+                                || str_contains($user->position ?? '', 'ผู้อำนวยการ')
+                                || str_contains($user->position ?? '', 'ผอ.');
+                            $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
+
+                            if (! $isDirector && ! $isAdmin) {
+                                return false;
+                            }
+                        }
+
                         // Settings Hub: เห็นได้ถ้ามีสิทธิ์ hub หรือเมนูย่อยอย่างน้อยหนึ่งรายการ
                         if (in_array($menu->route, ['settings.hub', 'km.learn.hub'], true)) {
                             if (! $menu->permission_name || $user->can($menu->permission_name) || $user->can('km.learn.dashboard')) {
@@ -71,8 +83,8 @@ class ShareMenus
                         return !$menu->permission_name || $user->can($menu->permission_name);
                     })
                     ->map(function ($menu) use (&$buildTree, $getRouteUrl) {
-                        // Settings Hub, Learning Hub & HA Hub: sidebar แสดงลิงก์เดียว ไม่ขยายเมนูย่อย
-                        $children = in_array($menu->route, ['settings.hub', 'km.learn.hub', '/ha', 'ha.hub'], true)
+                        // Settings Hub, Learning Hub, HA Hub & Doctor IPD Hub: sidebar แสดงลิงก์เดียว ไม่ขยายเมนูย่อย
+                        $children = in_array($menu->route, ['settings.hub', 'km.learn.hub', '/ha', 'ha.hub', 'ipd.index'], true)
                             ? collect()
                             : $buildTree($menu->id)->values();
 

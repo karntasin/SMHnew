@@ -348,9 +348,22 @@
     <table class="hero">
         <tr>
             <td class="hero-left">
-                <div class="hero-org">Fort Surasinghanat Hospital &bull; โรงพยาบาลค่ายสุรสิงหนาท</div>
-                <h1 class="hero-title">รายงานสรุปมูลค่ารายการค่ารักษาพยาบาล{{ $typeLabel }}</h1>
-                <div class="hero-sub">ระบบสารสนเทศทางการเงินและเวชระเบียน (HOSxP Financial Analytics)</div>
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr>
+                        @if (!empty($hospitalLogoUri))
+                            <td style="width:52px; vertical-align:middle; padding:0 10px 0 0;">
+                                <div style="width:44px; height:44px; background:#ffffff; border-radius:7px; padding:3px; text-align:center;">
+                                    <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:38px; height:38px; object-fit:contain; display:block;">
+                                </div>
+                            </td>
+                        @endif
+                        <td style="vertical-align:middle; padding:0;">
+                            <div class="hero-org">Fort Surasinghanat Hospital &bull; โรงพยาบาลค่ายสุรสิงหนาท</div>
+                            <h1 class="hero-title">รายงานสรุปมูลค่ารายการค่ารักษาพยาบาล{{ $typeLabel }}</h1>
+                            <div class="hero-sub">ระบบสารสนเทศทางการเงินและเวชระเบียน (HOSxP Financial Analytics)</div>
+                        </td>
+                    </tr>
+                </table>
             </td>
             <td class="hero-right">
                 <div class="badge-type">{{ $visitType === 'ipd' ? 'ผู้ป่วยใน (IPD)' : 'ผู้ป่วยนอก (OPD)' }}</div>

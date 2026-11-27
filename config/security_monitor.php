@@ -30,4 +30,33 @@ return [
     |--------------------------------------------------------------------------
     */
     'alert_cooldown_minutes' => (int) env('SECURITY_MONITOR_ALERT_COOLDOWN', 30),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Behavioral AI-Attack Detection & Risk Scoring
+    |--------------------------------------------------------------------------
+    */
+    'behavioral' => [
+        'enabled' => filter_var(env('SECURITY_MONITOR_BEHAVIORAL', true), FILTER_VALIDATE_BOOLEAN),
+        'window_minutes' => (int) env('SECURITY_MONITOR_BEHAVIOR_WINDOW', 10),
+        'alert_score_threshold' => (int) env('SECURITY_MONITOR_ALERT_SCORE', 50),
+        'quarantine_score_threshold' => (int) env('SECURITY_MONITOR_QUARANTINE_SCORE', 80),
+        'quarantine_minutes' => (int) env('SECURITY_MONITOR_QUARANTINE_MINUTES', 30),
+        'not_found_burst_threshold' => (int) env('SECURITY_MONITOR_404_BURST', 12),
+        'validation_burst_threshold' => (int) env('SECURITY_MONITOR_422_BURST', 15),
+        'whitelist_ips' => array_values(array_filter(array_map('trim', explode(',', (string) env(
+            'SECURITY_MONITOR_WHITELIST_IPS',
+            '127.0.0.1,::1'
+        ))))),
+        'weights' => [
+            'canary_hit' => 60,
+            'obfuscated_payload' => 35,
+            'suspicious_payload' => 30,
+            'forbidden_burst' => 25,
+            'not_found_burst' => 20,
+            'validation_probe' => 20,
+        ],
+    ],
+
+    'external_feed_token' => (string) env('THREAT_INTEL_EXTERNAL_FEED_TOKEN', ''),
 ];

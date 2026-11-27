@@ -99,9 +99,22 @@
 <table class="hero">
     <tr>
         <td class="hero-left">
-            <div class="eyebrow">Department Daily Average</div>
-            <h1>รายงานเฉลี่ยผู้มารับบริการต่อวันรายแผนก</h1>
-            <div class="hero-sub">จำนวนครั้งที่มารับบริการ (ovst) ÷ จำนวนวันในช่วงที่เลือก</div>
+            <table style="width:100%; border-collapse:collapse;">
+                <tr>
+                    @if (!empty($hospitalLogoUri))
+                        <td style="width:54px; vertical-align:middle; padding-right:10px;">
+                            <div style="width:46px; height:46px; background:#ffffff; border-radius:8px; padding:3px; text-align:center;">
+                                <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:40px; height:40px; object-fit:contain; display:block;">
+                            </div>
+                        </td>
+                    @endif
+                    <td style="vertical-align:middle;">
+                        <div class="eyebrow">{{ $hospitalName ?? 'โรงพยาบาลค่ายสุรสิงหนาท' }} · Department Daily Average</div>
+                        <h1>รายงานเฉลี่ยผู้มารับบริการต่อวันรายแผนก</h1>
+                        <div class="hero-sub">จำนวนครั้งที่มารับบริการ (ovst) ÷ จำนวนวันในช่วงที่เลือก</div>
+                    </td>
+                </tr>
+            </table>
         </td>
         <td class="hero-right">
             <div class="report-date">{{ $startDate }} - {{ $endDate }}</div>

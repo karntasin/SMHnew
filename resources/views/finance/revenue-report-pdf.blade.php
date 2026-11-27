@@ -162,14 +162,12 @@
     </style>
 </head>
 <body>
-    <h1>รายงานรายได้ HOSxP</h1>
-    <div class="meta">
-        ช่วงวันที่: {{ $startDate }} ถึง {{ $endDate }}
-        &nbsp;|&nbsp; ออกรายงาน: {{ $generatedAt }}
-        @if (!empty($appName))
-            &nbsp;|&nbsp; {{ $appName }}
-        @endif
-    </div>
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานรายได้ HOSxP',
+        'accentColor' => '#0f766e',
+        'subtitle' => 'ช่วงวันที่: '.e($startDate).' ถึง '.e($endDate).' &nbsp;|&nbsp; ออกรายงาน: '.e($generatedAt)
+            .(!empty($appName) ? ' &nbsp;|&nbsp; '.e($appName) : ''),
+    ])
 
     @php
         $summary = $data['summary'] ?? [];

@@ -15,14 +15,14 @@
             font-weight: bold;
             src: url('{{ $fontBoldUri }}') format('truetype');
         }
-        @page { margin: 54px 18px 40px 18px; }
+        @page { margin: 58px 18px 40px 18px; }
         * { box-sizing: border-box; font-family: 'sarabun', DejaVu Sans, sans-serif; }
         body { margin: 0; color: #1f2937; font-size: 11px; line-height: 1.45; }
         .page-header {
-            position: fixed; top: -44px; left: 0; right: 0;
+            position: fixed; top: -48px; left: 0; right: 0;
             border-bottom: 2px solid #be123c; padding-bottom: 4px;
         }
-        .hospital { font-size: 13px; font-weight: bold; color: #9f1239; }
+        .hospital, .hospital-name { font-size: 13px; font-weight: bold; color: #9f1239; }
         .hospital-sub { font-size: 8px; color: #64748b; }
         .page-footer {
             position: fixed; bottom: -26px; left: 0; right: 90px;
@@ -64,8 +64,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital">{{ $hospitalName }}</div>
-        <div class="hospital-sub">ศูนย์พัฒนาคุณภาพ · ป้องกันและควบคุมการติดเชื้อ (IC)</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'ศูนย์พัฒนาคุณภาพ · ป้องกันและควบคุมการติดเชื้อ (IC)'])
     </div>
     <div class="page-footer">จัดทำเมื่อ {{ $document['generated_at'] }} · ใช้ภายในโรงพยาบาล</div>
 

@@ -9,8 +9,10 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">โรงพยาบาลค่ายสุรสิงหนาท (Saraburi Memorial Hospital)</div>
-        <div class="hospital-sub">ศูนย์พัฒนาคุณภาพและเทคโนโลยีสารสนเทศ · เอกสารคู่มือการตั้งค่าบัญชีผู้ใช้งาน</div>
+        @include('partials.pdf-page-header', [
+            'hospitalName' => 'โรงพยาบาลค่ายสุรสิงหนาท (Fort Surasinghanat Hospital)',
+            'subTitle' => 'ศูนย์พัฒนาคุณภาพและเทคโนโลยีสารสนเทศ · เอกสารคู่มือการตั้งค่าบัญชีผู้ใช้งาน',
+        ])
     </div>
 
     <div class="page-footer">

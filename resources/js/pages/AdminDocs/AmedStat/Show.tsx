@@ -71,6 +71,8 @@ export default function AmedStatShow({
     const [currentLastUpdated, setCurrentLastUpdated] = useState(initialLastUpdated);
     const [a0105Search, setA0105Search] = useState('');
     const [a0105HideZero, setA0105HideZero] = useState(false);
+    const [a0113Search, setA0113Search] = useState('');
+    const [a0113HideZero, setA0113HideZero] = useState(false);
     const [unitModalOpen, setUnitModalOpen] = useState(false);
 
     const getQueryParams = () => {
@@ -150,6 +152,18 @@ export default function AmedStatShow({
         setData({ ...data, rows });
     };
 
+    // Update row value in E0102 (รง.ทพ.2 ก1..ค8)
+    const updateE0102Row = (key: string, val: number) => {
+        const rows = { ...(data.rows || {}) };
+        if (rows[key]) {
+            rows[key] = {
+                ...rows[key],
+                patients: val,
+            };
+        }
+        setData({ ...data, rows });
+    };
+
     // Update row value in A0110
     const updateA0110Count = (index: number, val: number) => {
         const items = [...(data.items || [])];
@@ -209,6 +223,46 @@ export default function AmedStatShow({
             });
             next.total_services = totServices;
             next.total_qty = totQty;
+            setData(next);
+        }
+    };
+
+    // Update cell value in A0113 (72 departments)
+    const updateA0113Row = (index: number, val: number) => {
+        const next = { ...data };
+        const items = [...(next.items || [])];
+        if (items[index]) {
+            items[index] = { ...items[index], visits: val };
+            let tot = 0;
+            items.forEach((it: any) => {
+                tot += (parseInt(it.visits) || 0);
+            });
+            next.items = items;
+            next.total_visits = tot;
+            setData(next);
+        }
+    };
+
+    // Update cell value in A0114 (14 wards)
+    const updateA0114Cell = (index: number, field: 'patients' | 'beds_official' | 'beds_actual', val: number) => {
+        const next = { ...data };
+        const items = [...(next.items || [])];
+        if (items[index]) {
+            items[index] = { ...items[index], [field]: val };
+            let totP = 0;
+            let totBo = 0;
+            let totBa = 0;
+            items.forEach((it: any) => {
+                totP += (parseInt(it.patients) || 0);
+                totBo += (parseInt(it.beds_official) || 0);
+                totBa += (parseInt(it.beds_actual) || 0);
+            });
+            next.items = items;
+            next.totals = {
+                patients: totP,
+                beds_official: totBo,
+                beds_actual: totBa,
+            };
             setData(next);
         }
     };
@@ -356,7 +410,11 @@ export default function AmedStatShow({
                                             data.items.map((it: any, idx: number) => (
                                                 <tr key={idx} className="hover:bg-gray-50">
                                                     <td className="p-2 border-r text-center">{idx + 1}</td>
-                                                    <td className="p-2 border-r font-mono">{it.category}</td>
+                                                    <td className="p-2 border-r text-center">
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold font-mono bg-indigo-50 border border-indigo-200 text-indigo-700">
+                                                            {it.category}
+                                                        </span>
+                                                    </td>
                                                     <td className="p-2 border-r font-mono font-semibold">{it.icd10_1}</td>
                                                     <td className="p-2 border-r font-mono text-gray-500">{it.icd10_2 || '-'}</td>
                                                     <td className="p-2 border-r text-right">{it.brought_forward}</td>
@@ -403,7 +461,11 @@ export default function AmedStatShow({
                                                 <tr key={idx} className="hover:bg-gray-50">
                                                     <td className="p-2 border-r text-center">{idx + 1}</td>
                                                     <td className="p-2 border-r font-medium">{it.name}</td>
-                                                    <td className="p-2 border-r font-mono">{it.category}</td>
+                                                    <td className="p-2 border-r text-center">
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold font-mono bg-indigo-50 border border-indigo-200 text-indigo-700">
+                                                            {it.category}
+                                                        </span>
+                                                    </td>
                                                     <td className="p-2 border-r">{it.unit}</td>
                                                     <td className="p-2 border-r">{it.disease_name}</td>
                                                     <td className="p-2 border-r font-mono">{it.icd10}</td>
@@ -450,7 +512,11 @@ export default function AmedStatShow({
                                                     <td className="p-2 border-r">{it.pname}</td>
                                                     <td className="p-2 border-r font-mono">{it.hn}</td>
                                                     <td className="p-2 border-r font-mono">{it.an}</td>
-                                                    <td className="p-2 border-r font-mono">{it.category}</td>
+                                                    <td className="p-2 border-r text-center">
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold font-mono bg-indigo-50 border border-indigo-200 text-indigo-700">
+                                                            {it.category}
+                                                        </span>
+                                                    </td>
                                                     <td className="p-2 border-r text-center">{it.age_year}</td>
                                                     <td className="p-2 border-r text-red-700 font-medium">{it.disease_name}</td>
                                                     <td className="p-2 border-r font-mono font-semibold">{it.icd10_1}</td>
@@ -819,7 +885,12 @@ export default function AmedStatShow({
                                         {Object.entries(data.rows || {}).map(([key, r]: [string, any]) => (
                                             <tr key={key} className="hover:bg-gray-50">
                                                 <td className="p-2 border-r text-center font-bold text-gray-500 w-12">{r.group}</td>
-                                                <td className="p-2 border-r font-medium">{r.label}</td>
+                                                <td className="p-2 border-r font-medium">
+                                                    <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold font-mono text-[11px] mr-2">
+                                                        {r.code || key}
+                                                    </span>
+                                                    {r.label?.replace(/^[กขค]\d+\s*/, '') || r.label || key}
+                                                </td>
                                                 <td className="p-1 border-r text-right bg-emerald-50/10">
                                                     <Input
                                                         type="number"
@@ -963,27 +1034,181 @@ export default function AmedStatShow({
 
                         {/* 12. Form E0102 (รง.ทพ.2) */}
                         {formId === 'E0102' && (
-                            <div className="p-6 max-w-3xl mx-auto">
-                                <table className="w-full text-xs text-left border rounded-lg overflow-hidden">
-                                    <thead className="bg-gray-100 font-bold border-b">
-                                        <tr>
-                                            <th className="p-3 border-r text-center w-14">ลำดับ</th>
-                                            <th className="p-3 border-r">ประเภทบุคคล</th>
-                                            <th className="p-3 text-right w-40">จำนวนผู้ป่วย (ราย)</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y">
-                                        {(data.items || []).map((it: any, idx: number) => (
-                                            <tr key={idx} className="hover:bg-gray-50">
-                                                <td className="p-3 border-r text-center">{idx + 1}</td>
-                                                <td className="p-3 border-r font-medium">{it.label || it.treatment}</td>
-                                                <td className="p-3 text-right font-mono font-bold text-emerald-800">
-                                                    {(it.count || it.visits || 0).toLocaleString()}
+                            <div className="p-6 max-w-3xl mx-auto space-y-4">
+                                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+                                    <span className="font-bold">รายงานสถิติบริการทันตกรรมจำแนกตามประเภทบุคคล (รง.ทพ.2):</span> สรุปยอดผู้รับบริการทันตกรรมจำแนกตามประเภทบุคคล ก1–ค8
+                                </div>
+                                <div className="border rounded-lg overflow-hidden shadow-xs">
+                                    <table className="w-full text-xs text-left border-collapse">
+                                        <thead className="bg-gray-100 font-bold border-b text-center text-gray-700">
+                                            <tr>
+                                                <th colSpan={2} className="p-2.5 border-r text-left">ประเภทบุคคล</th>
+                                                <th className="p-2.5 w-44 text-right bg-emerald-50/50">จำนวนผู้ป่วย (ราย)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y text-gray-800">
+                                            {renderE0102Rows(data.rows || {}, updateE0102Row)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 13. Form A0113 (รง.ผสต.13) */}
+                        {formId === 'A0113' && (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
+                                    <div className="flex items-center gap-3 flex-1 min-w-[260px]">
+                                        <div className="relative flex-1 max-w-md">
+                                            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                                            <Input
+                                                placeholder="ค้นหารหัส หรือชื่อแผนกให้บริการ..."
+                                                value={a0113Search}
+                                                onChange={(e) => setA0113Search(e.target.value)}
+                                                className="pl-9 h-9 text-xs bg-white"
+                                            />
+                                        </div>
+                                        <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={a0113HideZero}
+                                                onChange={(e) => setA0113HideZero(e.target.checked)}
+                                                className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                                            />
+                                            <span>ซ่อนแผนกที่ยอดเป็น 0</span>
+                                        </label>
+                                    </div>
+                                    <div className="text-xs text-gray-500 font-medium">
+                                        รวมทั้งสิ้น 72 แผนก
+                                    </div>
+                                </div>
+
+                                <div className="border rounded-lg overflow-hidden shadow-xs">
+                                    <table className="w-full text-xs text-left border-collapse">
+                                        <thead className="bg-gray-100 font-bold border-b text-center text-gray-700">
+                                            <tr>
+                                                <th className="p-2.5 border-r w-16 text-center">รหัส</th>
+                                                <th className="p-2.5 border-r text-left">แผนกให้บริการ</th>
+                                                <th className="p-2.5 w-44 text-right bg-emerald-50/50">จำนวนผู้ป่วยนอก (ครั้ง)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y text-gray-800">
+                                            {(data.items || [])
+                                                .map((it: any, origIdx: number) => ({ it, origIdx }))
+                                                .filter(({ it }: any) => {
+                                                    if (a0113HideZero && (it.visits || 0) === 0) return false;
+                                                    if (!a0113Search) return true;
+                                                    const s = a0113Search.toLowerCase();
+                                                    return (
+                                                        (it.code && it.code.toLowerCase().includes(s)) ||
+                                                        (it.name && it.name.toLowerCase().includes(s))
+                                                    );
+                                                })
+                                                .map(({ it, origIdx }: any) => (
+                                                    <tr key={it.code} className="hover:bg-gray-50/60">
+                                                        <td className="p-2 border-r text-center font-mono font-bold text-gray-700 bg-gray-50/40">
+                                                            {it.code}
+                                                        </td>
+                                                        <td className="p-2 border-r font-medium text-gray-800">
+                                                            {it.name}
+                                                        </td>
+                                                        <td className="p-1 text-right bg-emerald-50/5">
+                                                            <Input
+                                                                type="number"
+                                                                value={it.visits || 0}
+                                                                onChange={(e) => updateA0113Row(origIdx, parseInt(e.target.value) || 0)}
+                                                                className="h-7 text-xs text-right font-mono"
+                                                            />
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                        </tbody>
+                                        <tfoot className="bg-emerald-100/80 font-extrabold text-emerald-950 border-t-2 border-emerald-300">
+                                            <tr>
+                                                <td colSpan={2} className="p-2.5 border-r text-right pr-4">รวมทั้งสิ้น</td>
+                                                <td className="p-2.5 text-right font-mono text-sm">
+                                                    {((data.items || []).reduce((sum: number, it: any) => sum + (parseInt(it.visits) || 0), 0)).toLocaleString()}
                                                 </td>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 14. Form A0114 (รง.ผสต.14) */}
+                        {formId === 'A0114' && (
+                            <div className="space-y-4">
+                                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900">
+                                    <span className="font-bold">รายงานจำนวนผู้ป่วยในและจำนวนเตียงจำแนกตามประเภทหอผู้ป่วย (รง.ผสต.14):</span> สรุปยอดผู้ป่วยใน (admit) และจำนวนเตียงตามการจัดของ รพ.ทบ. และเตียงที่ใช้จริงสูงสุด จำแนกตาม 14 หอผู้ป่วย
+                                </div>
+
+                                <div className="border rounded-lg overflow-hidden shadow-xs">
+                                    <table className="w-full text-xs text-left border-collapse">
+                                        <thead className="bg-gray-100 font-bold border-b text-center text-gray-700">
+                                            <tr>
+                                                <th rowSpan={2} className="p-2 border-r w-14 text-center">รหัส</th>
+                                                <th rowSpan={2} className="p-2 border-r text-left">รายการหอผู้ป่วย</th>
+                                                <th rowSpan={2} className="p-2 border-r w-36 bg-blue-50/50">จำนวนผู้ป่วยใน (คน)</th>
+                                                <th colSpan={2} className="p-1.5 border-b bg-emerald-50/50">จำนวนเตียง</th>
+                                            </tr>
+                                            <tr>
+                                                <th className="p-2 border-r w-36 bg-emerald-50/30">การจัดของ รพ.ทบ.</th>
+                                                <th className="p-2 w-36 bg-emerald-50/30">ที่ใช้จริง</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y text-gray-800">
+                                            {(data.items || []).map((it: any, idx: number) => (
+                                                <tr key={it.code} className="hover:bg-gray-50/60">
+                                                    <td className="p-2 border-r text-center font-mono font-bold text-gray-700 bg-gray-50/40">
+                                                        {it.code}
+                                                    </td>
+                                                    <td className="p-2 border-r font-medium text-gray-800">
+                                                        {it.name}
+                                                    </td>
+                                                    <td className="p-1 border-r text-right bg-blue-50/5">
+                                                        <Input
+                                                            type="number"
+                                                            value={it.patients || 0}
+                                                            onChange={(e) => updateA0114Cell(idx, 'patients', parseInt(e.target.value) || 0)}
+                                                            className="h-7 text-xs text-right font-mono"
+                                                        />
+                                                    </td>
+                                                    <td className="p-1 border-r text-right bg-emerald-50/5">
+                                                        <Input
+                                                            type="number"
+                                                            value={it.beds_official || 0}
+                                                            onChange={(e) => updateA0114Cell(idx, 'beds_official', parseInt(e.target.value) || 0)}
+                                                            className="h-7 text-xs text-right font-mono"
+                                                        />
+                                                    </td>
+                                                    <td className="p-1 text-right bg-emerald-50/5">
+                                                        <Input
+                                                            type="number"
+                                                            value={it.beds_actual || 0}
+                                                            onChange={(e) => updateA0114Cell(idx, 'beds_actual', parseInt(e.target.value) || 0)}
+                                                            className="h-7 text-xs text-right font-mono"
+                                                        />
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                        <tfoot className="bg-emerald-100/80 font-extrabold text-emerald-950 border-t-2 border-emerald-300">
+                                            <tr>
+                                                <td colSpan={2} className="p-2.5 border-r text-right pr-4">รวมทั้งสิ้น</td>
+                                                <td className="p-2.5 border-r text-right font-mono text-sm bg-blue-100/40">
+                                                    {((data.items || []).reduce((sum: number, it: any) => sum + (parseInt(it.patients) || 0), 0)).toLocaleString()}
+                                                </td>
+                                                <td className="p-2.5 border-r text-right font-mono text-sm">
+                                                    {((data.items || []).reduce((sum: number, it: any) => sum + (parseInt(it.beds_official) || 0), 0)).toLocaleString()}
+                                                </td>
+                                                <td className="p-2.5 text-right font-mono text-sm">
+                                                    {((data.items || []).reduce((sum: number, it: any) => sum + (parseInt(it.beds_actual) || 0), 0)).toLocaleString()}
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
                             </div>
                         )}
                     </CardContent>
@@ -1043,7 +1268,12 @@ function renderA0101Rows(rows: any, onChange: (key: string, field: string, val: 
                                             {grp.label}
                                         </td>
                                     )}
-                                    <td className="p-2 border-r font-medium text-gray-800">{r.label || k}</td>
+                                    <td className="p-2 border-r font-medium text-gray-800">
+                                        <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold font-mono text-[11px] mr-2">
+                                            {r.code || k}
+                                        </span>
+                                        {r.label?.replace(/^[กขค]\d+\s*/, '') || r.label || k}
+                                    </td>
                                     <td className="p-1 border-r text-right bg-emerald-50/5">
                                         <Input
                                             type="number"
@@ -1124,6 +1354,75 @@ function renderA0101Rows(rows: any, onChange: (key: string, field: string, val: 
                 <td className="p-2.5 border-r text-right font-mono bg-emerald-200/50">{totalIpdSum.toLocaleString()}</td>
                 <td className="p-2.5 border-r text-right font-mono">{totalIpdDischarge.toLocaleString()}</td>
                 <td className="p-2.5 text-right font-mono">{totalIpdStay.toLocaleString()}</td>
+            </tr>
+        </>
+    );
+}
+
+function renderE0102Rows(rows: any, onChange: (key: string, val: number) => void) {
+    const groups = [
+        { key: 'g', label: 'ก', items: ['g1', 'g2', 'g3', 'g4', 'g5'], sumLabel: 'รวมประเภท ก' },
+        { key: 'k', label: 'ข', items: ['k1', 'k2', 'k3', 'k4', 'k5'], sumLabel: 'รวมประเภท ข' },
+        { key: 'c', label: 'ค', items: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'], sumLabel: 'รวมประเภท ค' },
+    ];
+
+    let grandTotal = 0;
+
+    return (
+        <>
+            {groups.map((grp) => {
+                let grpTotal = 0;
+
+                return (
+                    <React.Fragment key={grp.key}>
+                        {grp.items.map((k, idx) => {
+                            const r = rows[k] || {};
+                            const pts = parseInt(r.patients) || 0;
+                            grpTotal += pts;
+                            grandTotal += pts;
+
+                            return (
+                                <tr key={k} className="hover:bg-gray-50/60">
+                                    {idx === 0 && (
+                                        <td rowSpan={grp.items.length} className="p-2 border-r text-center font-bold text-gray-700 bg-gray-50/40 w-12">
+                                            {grp.label}
+                                        </td>
+                                    )}
+                                    <td className="p-2 border-r font-medium text-gray-800">
+                                        <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold font-mono text-[11px] mr-2">
+                                            {r.code || k}
+                                        </span>
+                                        {r.label?.replace(/^[กขค]\d+\s*/, '') || r.label || k}
+                                    </td>
+                                    <td className="p-1 text-right bg-emerald-50/5 w-44">
+                                        <Input
+                                            type="number"
+                                            value={pts}
+                                            onChange={(e) => onChange(k, parseInt(e.target.value) || 0)}
+                                            className="h-7 text-xs text-right font-mono"
+                                        />
+                                    </td>
+                                </tr>
+                            );
+                        })}
+
+                        {/* Group Subtotal Row */}
+                        <tr className="bg-gray-100/90 font-bold text-gray-900 border-t border-b">
+                            <td colSpan={2} className="p-2 border-r text-right pr-4">{grp.sumLabel}</td>
+                            <td className="p-2 text-right font-mono text-emerald-900 bg-emerald-100/40 font-bold">
+                                {grpTotal.toLocaleString()}
+                            </td>
+                        </tr>
+                    </React.Fragment>
+                );
+            })}
+
+            {/* Grand Total Row */}
+            <tr className="bg-emerald-100/80 font-extrabold text-emerald-950 border-t-2 border-emerald-300">
+                <td colSpan={2} className="p-2.5 border-r text-right pr-4">รวมทั้งสิ้น</td>
+                <td className="p-2.5 text-right font-mono text-sm">
+                    {grandTotal.toLocaleString()}
+                </td>
             </tr>
         </>
     );

@@ -143,6 +143,11 @@ class EnvAsset extends Model
         return $this->hasMany(EnvAssetInspectionItem::class, 'asset_id');
     }
 
+    public function qualityMedicalProfile(): HasOne
+    {
+        return $this->hasOne(QualityMedicalEquipmentProfile::class, 'env_asset_id');
+    }
+
     public function getRegistryStatusLabelAttribute(): string
     {
         $key = self::normalizeRegistryStatus((string) $this->registry_status);

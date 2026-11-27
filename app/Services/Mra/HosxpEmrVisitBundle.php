@@ -43,10 +43,12 @@ class HosxpEmrVisitBundle
         $priorVisits = $this->loadPriorVisits($conn, $hn, $vn, (string) ($visit['vstdate'] ?? ''));
         $drugs = $this->loadDrugsDetailed($conn, $vn, $an);
         $labs = $this->loadLabsDetailed($conn, $vn);
+        $xrays = $this->loadXrayDetailed($conn, $vn, $hn);
         $diagnoses = $this->loadDiagnosesDetailed($visit);
         $ipt = $an !== '' ? $this->loadIpt($conn, $an) : [];
         $drugSummary = $this->summarizeDrugList($drugs);
         $labSummary = $this->summarizeLabList($labs, $visit);
+        $xraySummary = $this->summarizeXrayList($xrays);
 
         $patient = array_merge($visit['patient'] ?? [], $patientExtra);
 
@@ -70,9 +72,11 @@ class HosxpEmrVisitBundle
             'prior_visits' => $priorVisits,
             'drugs' => $drugs,
             'labs' => $labs,
+            'xrays' => $xrays,
             'diagnoses' => $diagnoses,
             'drug_summary' => $drugSummary,
             'lab_summary' => $labSummary,
+            'xray_summary' => $xraySummary,
             'has_followup_history' => count($priorVisits) > 0,
             'age_years' => $patient['age'] ?? null,
             'sex' => $patient['sex'] ?? null,
@@ -104,6 +108,8 @@ class HosxpEmrVisitBundle
                 'menstrual_cycle_type_id', 'vaccine_screen_type_id', 'development_screen_type_id',
                 'pe_rtf', 'found_allergy',
                 'bps', 'bpd', 'bpsys', 'bpdia', 'pulse', 'hr', 'temperature', 'rr', 'bw', 'height',
+                'bmi', 'screen_date', 'screen_time', 'screen_dep', 'tg', 'o2sat', 'pain_score',
+                'sh', 'allergy_note', 'screen_staff',
             ];
 
             $select = [];
@@ -562,6 +568,131 @@ class HosxpEmrVisitBundle
 
             return [];
         }
+    }
+
+    /**
+     * @param  \Illuminate\Database\Connection  $conn
+     * @return list<array<string, mixed>>
+     */
+    protected function loadXrayDetailed($conn, string $vn, string $hn = ''): array
+    {
+        $hasXrayHead = HosxpSchema::tableExists($conn, 'xray_head');
+        $hasXrayReport = HosxpSchema::tableExists($conn, 'xray_report');
+        $hasXrayItems = HosxpSchema::tableExists($conn, 'xray_items');
+
+        if (!$hasXrayHead && !$hasXrayReport) {
+            return [];
+        }
+
+        try {
+            $rows = [];
+
+            if ($hasXrayHead) {
+                $q = $conn->table('xray_head as xh')
+                    ->where('xh.vn', $vn);
+
+                if ($hasXrayItems) {
+                    $q->leftJoin('xray_items as xi', 'xi.xray_items_code', '=', 'xh.xray_items_code')
+                      ->select([
+                          'xh.xray_head_id',
+                          'xh.vn',
+                          'xh.hn',
+                          'xh.order_date',
+                          'xh.order_time',
+                          'xh.confirm_report',
+                          'xh.confirm_all',
+                          'xh.xray_items_code',
+                          'xh.xray_note',
+                          'xi.xray_items_name',
+                      ]);
+                } else {
+                    $q->select([
+                        'xh.xray_head_id',
+                        'xh.vn',
+                        'xh.hn',
+                        'xh.order_date',
+                        'xh.order_time',
+                        'xh.confirm_report',
+                        'xh.confirm_all',
+                        'xh.xray_items_code',
+                        'xh.xray_note',
+                    ]);
+                }
+
+                $heads = $q->orderByDesc('xh.order_date')->limit(15)->get();
+
+                // If xray_report exists, fetch report findings
+                $reports = [];
+                if ($hasXrayReport && $heads->isNotEmpty()) {
+                    $reports = $conn->table('xray_report')
+                        ->where('vn', $vn)
+                        ->get(['xray_items_code', 'confirm', 'confirm_read_film', 'report_text', 'request_time'])
+                        ->keyBy('xray_items_code');
+                }
+
+                foreach ($heads as $h) {
+                    $code = $h->xray_items_code ?? null;
+                    $itemName = $h->xray_items_name ?? ($code ? 'X-Ray Code: ' . $code : 'X-Ray General');
+                    $isConfirmed = strtoupper(trim((string) ($h->confirm_report ?? $h->confirm_all ?? ''))) === 'Y';
+                    
+                    $repText = null;
+                    if ($code && isset($reports[$code])) {
+                        $rep = $reports[$code];
+                        $repText = $this->plainText($rep->report_text ?? null);
+                        if (strtoupper(trim((string) ($rep->confirm ?? ''))) === 'Y' || strtoupper(trim((string) ($rep->confirm_read_film ?? ''))) === 'Y') {
+                            $isConfirmed = true;
+                        }
+                    }
+
+                    $rows[] = [
+                        'xray_head_id' => $h->xray_head_id ?? null,
+                        'order_date' => $h->order_date ?? null,
+                        'order_time' => $h->order_time ?? null,
+                        'item_code' => $code,
+                        'item_name' => $itemName,
+                        'confirmed' => $isConfirmed,
+                        'note' => $h->xray_note ?? null,
+                        'report_text' => $repText,
+                        'detail' => trim($itemName . ($isConfirmed ? ' (ยืนยันผลแล้ว)' : ' (รอรายงานผล)') . ($repText ? ': ' . mb_substr($repText, 0, 80) : '')),
+                    ];
+                }
+            } elseif ($hasXrayReport) {
+                $repRows = $conn->table('xray_report')->where('vn', $vn)->limit(15)->get();
+                foreach ($repRows as $r) {
+                    $isConfirmed = strtoupper(trim((string) ($r->confirm ?? $r->confirm_read_film ?? ''))) === 'Y';
+                    $repText = $this->plainText($r->report_text ?? null);
+                    $rows[] = [
+                        'order_date' => $r->order_date ?? null,
+                        'order_time' => $r->request_time ?? null,
+                        'item_code' => $r->xray_items_code ?? null,
+                        'item_name' => 'X-Ray ' . ($r->xray_items_code ?? ''),
+                        'confirmed' => $isConfirmed,
+                        'report_text' => $repText,
+                        'detail' => trim('X-Ray: ' . ($isConfirmed ? 'รายงานผลแล้ว' : 'รออ่านฟิล์ม') . ($repText ? ': ' . mb_substr($repText, 0, 80) : '')),
+                    ];
+                }
+            }
+
+            return $rows;
+        } catch (\Throwable $e) {
+            Log::warning('HosxpEmrVisitBundle::loadXrayDetailed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $xrays
+     */
+    protected function summarizeXrayList(array $xrays): string
+    {
+        if ($xrays === []) {
+            return 'X-Ray: 0 รายการ';
+        }
+
+        $confirmed = count(array_filter($xrays, fn ($x) => !empty($x['confirmed'])));
+        $names = array_map(fn ($x) => $x['item_name'] ?? 'X-Ray', array_slice($xrays, 0, 3));
+
+        return 'X-Ray: ' . count($xrays) . " รายการ (รายงานแล้ว {$confirmed}) · " . implode(', ', $names);
     }
 
     /**
