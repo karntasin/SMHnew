@@ -21,6 +21,14 @@ export interface IpdFormDefinition {
     icon: 'admission' | 'discharge' | 'progress' | 'order' | 'operative' | 'consult';
     badgeText?: string;
     voiceReady?: boolean;
+    /** ลำดับการแสดงผลในแถบคั่นแฟ้ม (Binder Tabs) ของ IPD Chart */
+    binderOrder?: number;
+    /** สีเส้นขอบซ้ายของแถบคั่นแฟ้มใน IPD Chart */
+    binderAccentClass?: string;
+    /** สีปุ่ม/Badge ของฟอร์มใน IPD Chart */
+    binderButtonClass?: string;
+    /** จำนวนหน้ามาตรฐานต่อ 1 ฉบับ */
+    pageCount?: number;
 }
 
 export const IPD_FORM_CATEGORIES: IpdFormCategory[] = [
@@ -68,6 +76,10 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         icon: 'admission',
         badgeText: 'พร้อมใช้งาน',
         voiceReady: true,
+        binderOrder: 20,
+        binderAccentClass: 'border-l-emerald-500',
+        binderButtonClass: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
+        pageCount: 3,
     },
     {
         id: 'inpatient_summary',
@@ -82,6 +94,10 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         icon: 'admission',
         badgeText: 'พร้อมใช้งาน',
         voiceReady: true,
+        binderOrder: 10,
+        binderAccentClass: 'border-l-purple-500',
+        binderButtonClass: 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100',
+        pageCount: 1,
     },
     {
         id: 'progress_note',
@@ -93,6 +109,8 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         status: 'planned',
         icon: 'progress',
         badgeText: 'เตรียมเปิดใช้งานเร็วๆ นี้',
+        binderOrder: 30,
+        binderAccentClass: 'border-l-sky-400',
     },
     {
         id: 'doctors_order',
@@ -104,6 +122,8 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         status: 'planned',
         icon: 'order',
         badgeText: 'เตรียมเปิดใช้งานเร็วๆ นี้',
+        binderOrder: 40,
+        binderAccentClass: 'border-l-sky-400',
     },
     {
         id: 'operative_note',
@@ -115,6 +135,8 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         status: 'planned',
         icon: 'operative',
         badgeText: 'เตรียมเปิดใช้งานเร็วๆ นี้',
+        binderOrder: 50,
+        binderAccentClass: 'border-l-violet-400',
     },
     {
         id: 'consultation_note',
@@ -126,6 +148,8 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         status: 'planned',
         icon: 'consult',
         badgeText: 'เตรียมเปิดใช้งานเร็วๆ นี้',
+        binderOrder: 60,
+        binderAccentClass: 'border-l-violet-400',
     },
     {
         id: 'discharge_summary',
@@ -140,6 +164,10 @@ export const IPD_FORMS_REGISTRY: IpdFormDefinition[] = [
         icon: 'discharge',
         badgeText: 'พร้อมใช้งาน',
         voiceReady: true,
+        binderOrder: 70,
+        binderAccentClass: 'border-l-teal-500',
+        binderButtonClass: 'border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100',
+        pageCount: 1,
     },
 ];
 

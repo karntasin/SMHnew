@@ -95,7 +95,7 @@ class CompleteProfileController extends Controller
 
                 if ($existing) {
                     $user = $this->lineMerge->absorbStub($user, $existing);
-                    Auth::login($user);
+                    Auth::login($user, \App\Support\MobileDevice::isAndroidOrApple($request));
                     $request->session()->regenerate();
                 }
             }

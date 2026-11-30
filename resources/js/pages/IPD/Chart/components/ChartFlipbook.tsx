@@ -34,7 +34,11 @@ import {
 import PrintableA4Pages from '@/pages/IPD/AdmissionNote/components/PrintableA4Pages';
 import PrintableDischargeA4 from '@/pages/IPD/DischargeSummary/components/PrintableDischargeA4';
 import PrintableInpatientSummaryA4 from '@/pages/IPD/InpatientSummary/components/PrintableInpatientSummaryA4';
-import { buildIpdFormUrl } from '@/pages/IPD/config/ipdFormsRegistry';
+import {
+    buildIpdFormUrl,
+    IPD_FORMS_REGISTRY,
+    IpdFormDefinition,
+} from '@/pages/IPD/config/ipdFormsRegistry';
 import { hospitalLogoUrl } from '@/lib/hospital';
 import {
     ChartAdmissionNoteRecord,
@@ -68,7 +72,9 @@ import {
 export interface FlipbookPageItem {
     id: string;
     sheetNumber: number;
-    kind: 'cover' | 'inpatient_summary' | 'admission_note' | 'discharge_summary';
+    kind: 'cover' | 'inpatient_summary' | 'admission_note' | 'discharge_summary' | 'empty_form';
+    formId?: string;
+    formDef?: IpdFormDefinition;
     tabTitle: string;
     sectionLabel: string;
     subLabel: string;
@@ -209,6 +215,22 @@ export default function ChartFlipbook({
         };
     }, [isFullscreen]);
 
+    const activeRegistryForms = useMemo(
+        () =>
+            IPD_FORMS_REGISTRY.filter((f) => f.status === 'active').sort(
+                (a, b) => (a.binderOrder ?? 999) - (b.binderOrder ?? 999)
+            ),
+        []
+    );
+
+    const plannedRegistryForms = useMemo(
+        () =>
+            IPD_FORMS_REGISTRY.filter((f) => f.status === 'planned').sort(
+                (a, b) => (a.binderOrder ?? 999) - (b.binderOrder ?? 999)
+            ),
+        []
+    );
+
     const pages = useMemo<FlipbookPageItem[]>(() => {
         const list: FlipbookPageItem[] = [];
         let sheetNo = 1;
@@ -222,58 +244,127 @@ export default function ChartFlipbook({
             subLabel: `AN ${patient.an || '-'} • HN ${patient.hn}`,
         });
 
-        inpatientSummaries.forEach((summary, idx) => {
-            const labelPrefix =
-                inpatientSummaries.length > 1 ? `Admit Summary #${idx + 1}` : 'Admit Summary';
-            list.push({
-                id: `sum-${summary.id}-p1`,
-                sheetNumber: sheetNo++,
-                kind: 'inpatient_summary',
-                tabTitle: `${labelPrefix} (หน้า 1)`,
-                sectionLabel: labelPrefix,
-                subLabel: summary.admit_date
-                    ? `รับวันที่ ${formatThaiDate(summary.admit_date)}`
-                    : 'สรุปผู้ป่วยใน',
-                a4PageIndex: 1,
-                inpatientRecord: summary,
-            });
-        });
-
-        admissionNotes.forEach((note, idx) => {
-            const labelPrefix = admissionNotes.length > 1 ? `Admission Note #${idx + 1}` : 'Admission Note';
-            for (let p = 1; p <= 3; p++) {
+        activeRegistryForms.forEach((form) => {
+            if (form.id === 'inpatient_summary') {
+                if (inpatientSummaries.length > 0) {
+                    inpatientSummaries.forEach((summary, idx) => {
+                        const labelPrefix =
+                            inpatientSummaries.length > 1
+                                ? `${form.shortTitle} #${idx + 1}`
+                                : form.shortTitle;
+                        list.push({
+                            id: `sum-${summary.id}-p1`,
+                            sheetNumber: sheetNo++,
+                            kind: 'inpatient_summary',
+                            formId: form.id,
+                            formDef: form,
+                            tabTitle: `${labelPrefix} (หน้า 1)`,
+                            sectionLabel: labelPrefix,
+                            subLabel: summary.admit_date
+                                ? `รับวันที่ ${formatThaiDate(summary.admit_date)}${summary.an ? ` • AN ${summary.an}` : ''}`
+                                : `สรุปผู้ป่วยใน${summary.an ? ` • AN ${summary.an}` : ''}`,
+                            a4PageIndex: 1,
+                            inpatientRecord: summary,
+                        });
+                    });
+                } else {
+                    list.push({
+                        id: `empty-${form.id}`,
+                        sheetNumber: sheetNo++,
+                        kind: 'empty_form',
+                        formId: form.id,
+                        formDef: form,
+                        tabTitle: `${form.shortTitle} (ยังไม่มีข้อมูล)`,
+                        sectionLabel: form.thaiTitle,
+                        subLabel: 'ยังไม่มีข้อมูล — คลิกเพื่อสร้างฟอร์ม',
+                    });
+                }
+            } else if (form.id === 'admission_note') {
+                if (admissionNotes.length > 0) {
+                    admissionNotes.forEach((note, idx) => {
+                        const labelPrefix =
+                            admissionNotes.length > 1
+                                ? `${form.shortTitle} #${idx + 1}`
+                                : form.shortTitle;
+                        for (let p = 1; p <= 3; p++) {
+                            list.push({
+                                id: `adm-${note.id}-p${p}`,
+                                sheetNumber: sheetNo++,
+                                kind: 'admission_note',
+                                formId: form.id,
+                                formDef: form,
+                                tabTitle: `${labelPrefix} (หน้า ${p}/3)`,
+                                sectionLabel: labelPrefix,
+                                subLabel: note.admit_date
+                                    ? `รับวันที่ ${formatThaiDate(note.admit_date)}${note.an ? ` • AN ${note.an}` : ''}`
+                                    : `แบบบันทึกแรกรับ${note.an ? ` • AN ${note.an}` : ''}`,
+                                a4PageIndex: p,
+                                admissionRecord: note,
+                            });
+                        }
+                    });
+                } else {
+                    list.push({
+                        id: `empty-${form.id}`,
+                        sheetNumber: sheetNo++,
+                        kind: 'empty_form',
+                        formId: form.id,
+                        formDef: form,
+                        tabTitle: `${form.shortTitle} (ยังไม่มีข้อมูล)`,
+                        sectionLabel: form.thaiTitle,
+                        subLabel: 'ยังไม่มีข้อมูล — คลิกเพื่อสร้างฟอร์ม',
+                    });
+                }
+            } else if (form.id === 'discharge_summary') {
+                if (dischargeSummaries.length > 0) {
+                    dischargeSummaries.forEach((summary, idx) => {
+                        const labelPrefix =
+                            dischargeSummaries.length > 1
+                                ? `${form.shortTitle} #${idx + 1}`
+                                : form.shortTitle;
+                        list.push({
+                            id: `dc-${summary.id}-p1`,
+                            sheetNumber: sheetNo++,
+                            kind: 'discharge_summary',
+                            formId: form.id,
+                            formDef: form,
+                            tabTitle: `${labelPrefix} (หน้า 1)`,
+                            sectionLabel: labelPrefix,
+                            subLabel: summary.dc_date
+                                ? `จำหน่าย ${formatThaiDate(summary.dc_date)}${summary.an ? ` • AN ${summary.an}` : ''}`
+                                : `สรุปผลการรักษา${summary.an ? ` • AN ${summary.an}` : ''}`,
+                            a4PageIndex: 1,
+                            dischargeRecord: summary,
+                        });
+                    });
+                } else {
+                    list.push({
+                        id: `empty-${form.id}`,
+                        sheetNumber: sheetNo++,
+                        kind: 'empty_form',
+                        formId: form.id,
+                        formDef: form,
+                        tabTitle: `${form.shortTitle} (ยังไม่มีข้อมูล)`,
+                        sectionLabel: form.thaiTitle,
+                        subLabel: 'ยังไม่มีข้อมูล — คลิกเพื่อสร้างฟอร์ม',
+                    });
+                }
+            } else {
                 list.push({
-                    id: `adm-${note.id}-p${p}`,
+                    id: `empty-${form.id}`,
                     sheetNumber: sheetNo++,
-                    kind: 'admission_note',
-                    tabTitle: `${labelPrefix} (หน้า ${p}/3)`,
-                    sectionLabel: labelPrefix,
-                    subLabel: note.admit_date ? `รับวันที่ ${formatThaiDate(note.admit_date)}` : 'แบบบันทึกแรกรับ',
-                    a4PageIndex: p,
-                    admissionRecord: note,
+                    kind: 'empty_form',
+                    formId: form.id,
+                    formDef: form,
+                    tabTitle: `${form.shortTitle} (ยังไม่มีข้อมูล)`,
+                    sectionLabel: form.thaiTitle,
+                    subLabel: 'ยังไม่มีข้อมูล — คลิกเพื่อสร้างฟอร์ม',
                 });
             }
         });
 
-        dischargeSummaries.forEach((summary, idx) => {
-            const labelPrefix =
-                dischargeSummaries.length > 1 ? `Discharge Summary #${idx + 1}` : 'Discharge Summary';
-            list.push({
-                id: `dc-${summary.id}-p1`,
-                sheetNumber: sheetNo++,
-                kind: 'discharge_summary',
-                tabTitle: `${labelPrefix} (หน้า 1)`,
-                sectionLabel: labelPrefix,
-                subLabel: summary.dc_date
-                    ? `จำหน่าย ${formatThaiDate(summary.dc_date)}`
-                    : 'สรุปผลการรักษา',
-                a4PageIndex: 1,
-                dischargeRecord: summary,
-            });
-        });
-
         return list;
-    }, [patient, inpatientSummaries, admissionNotes, dischargeSummaries]);
+    }, [patient, activeRegistryForms, inpatientSummaries, admissionNotes, dischargeSummaries]);
 
     useEffect(() => {
         if (currentPageIdx >= pages.length) {
@@ -682,36 +773,24 @@ export default function ChartFlipbook({
                     <span className="mr-auto text-xs font-medium text-slate-600">
                         ต้องการบันทึกแบบฟอร์มเพิ่มเติมในแฟ้มนี้?
                     </span>
-                    <Link
-                        href={buildIpdFormUrl('/ipd/inpatient-summaries/create', {
-                            an: patient.an,
-                            hn: patient.hn,
-                        })}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700"
-                    >
-                        <FileText className="h-3.5 w-3.5" />
-                        <span>+ Admit Summary</span>
-                    </Link>
-                    <Link
-                        href={buildIpdFormUrl('/ipd/admission-notes/create', {
-                            an: patient.an,
-                            hn: patient.hn,
-                        })}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                        <FilePlus2 className="h-3.5 w-3.5" />
-                        <span>+ Admission Note</span>
-                    </Link>
-                    <Link
-                        href={buildIpdFormUrl('/ipd/discharge-summaries/create', {
-                            an: patient.an,
-                            hn: patient.hn,
-                        })}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-                    >
-                        <FileCheck2 className="h-3.5 w-3.5" />
-                        <span>+ Discharge Summary</span>
-                    </Link>
+                    {activeRegistryForms
+                        .filter((f) => f.createUrl)
+                        .map((form) => (
+                            <Link
+                                key={form.id}
+                                href={buildIpdFormUrl(form.createUrl!, {
+                                    an: patient.an,
+                                    hn: patient.hn,
+                                })}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                                    form.binderButtonClass ||
+                                    'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                                }`}
+                            >
+                                <FilePlus2 className="h-3.5 w-3.5" />
+                                <span>+ {form.shortTitle}</span>
+                            </Link>
+                        ))}
                 </div>
             </div>
 
@@ -754,6 +833,36 @@ export default function ChartFlipbook({
                     layoutMode="1"
                     visiblePage={page.a4PageIndex}
                 />
+            );
+        } else if (page.kind === 'empty_form' && page.formDef) {
+            const f = page.formDef;
+            innerSheet = (
+                <div className="flex h-[297mm] w-[210mm] flex-col items-center justify-center bg-white p-12 text-center text-slate-800">
+                    <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-indigo-600 shadow-xs">
+                        <FileText className="h-8 w-8" />
+                    </div>
+                    <div className="mb-1 text-xs font-bold tracking-widest text-slate-400 uppercase">
+                        ยังไม่มีบันทึกแบบฟอร์มนี้ในแฟ้ม
+                    </div>
+                    <h2 className="text-2xl font-bold text-slate-900">{f.thaiTitle}</h2>
+                    <p className="mt-2 max-w-md text-sm text-slate-500">{f.description}</p>
+                    <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+                        ผู้ป่วย: <strong className="text-slate-900">{patient.patient_name || '-'}</strong>
+                        {patient.an ? ` • AN: ${patient.an}` : ''} • HN: {patient.hn || '-'}
+                    </div>
+                    {f.createUrl && (
+                        <Link
+                            href={buildIpdFormUrl(f.createUrl, {
+                                an: patient.an,
+                                hn: patient.hn,
+                            })}
+                            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-500"
+                        >
+                            <FilePlus2 className="h-4 w-4" />
+                            <span>+ สร้าง {f.shortTitle} สำหรับผู้ป่วยนี้</span>
+                        </Link>
+                    )}
+                </div>
             );
         }
 
@@ -821,66 +930,170 @@ export default function ChartFlipbook({
     };
 
     const currentRevFilter =
-        currentPage?.kind === 'admission_note' && currentPage.admissionRecord
+        currentPage?.kind === 'inpatient_summary' && currentPage.inpatientRecord
+            ? { formType: 'inpatient_summary' as const, formId: currentPage.inpatientRecord.id }
+            : currentPage?.kind === 'admission_note' && currentPage.admissionRecord
             ? { formType: 'admission_note' as const, formId: currentPage.admissionRecord.id }
             : currentPage?.kind === 'discharge_summary' && currentPage.dischargeRecord
             ? { formType: 'discharge_summary' as const, formId: currentPage.dischargeRecord.id }
             : { formType: 'all' as const, formId: null };
 
+    const coverPageIndex = pages.findIndex((p) => p.kind === 'cover');
+
     const binderTabsList = (
-        <div className="space-y-1.5">
-            {pages.map((p, idx) => {
+        <div className="space-y-3">
+            {/* 1. หน้าปกแฟ้ม */}
+            {coverPageIndex >= 0 && (() => {
+                const p = pages[coverPageIndex];
                 const isCurrent =
-                    idx === currentPageIdx || (secondPage && idx === currentPageIdx + 1);
-                const strokesCount = (localStrokesMap[p.id] || []).length;
-                const textCount = (localTextBlocksMap[p.id] || []).length;
-                const isDirty = !!dirtySheets[p.id];
-
-                const tabAccent =
-                    p.kind === 'cover'
-                        ? 'border-l-slate-700'
-                        : p.kind === 'admission_note'
-                        ? 'border-l-emerald-500'
-                        : 'border-l-teal-500';
-
+                    coverPageIndex === currentPageIdx ||
+                    (secondPage && coverPageIndex === currentPageIdx + 1);
                 return (
                     <button
                         key={p.id}
                         type="button"
-                        onClick={() => goToPage(idx)}
-                        className={`w-full rounded-lg border border-l-4 px-3 py-2 text-left transition-all ${tabAccent} ${
+                        onClick={() => goToPage(coverPageIndex)}
+                        className={`w-full rounded-lg border border-l-4 border-l-slate-700 px-3 py-2 text-left transition-all ${
                             isCurrent
                                 ? 'border-indigo-400 bg-indigo-50/95 shadow-xs'
                                 : 'border-slate-200 bg-slate-50/80 hover:bg-slate-100'
                         }`}
                     >
                         <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-xs font-bold text-slate-800">
-                                {p.tabTitle}
+                            <span className="truncate text-xs font-bold text-slate-800">{p.tabTitle}</span>
+                            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-500 shadow-2xs">
+                                #{p.sheetNumber}
                             </span>
-                            <div className="flex shrink-0 items-center gap-1">
-                                {(strokesCount > 0 || textCount > 0 || isDirty) && (
-                                    <span
-                                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                            isDirty
-                                                ? 'bg-amber-100 text-amber-800'
-                                                : 'bg-blue-100 text-blue-700'
-                                        }`}
-                                        title="มีโน้ตปากกาหรือข้อความ OCR"
-                                    >
-                                        {textCount > 0 ? `T${textCount}` : ''}
-                                        {strokesCount > 0 ? ` ✎${strokesCount}` : ''}
-                                    </span>
-                                )}
-                                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-500 shadow-2xs">
-                                    #{p.sheetNumber}
-                                </span>
-                            </div>
                         </div>
                         <div className="mt-0.5 truncate text-[11px] text-slate-500">{p.subLabel}</div>
                     </button>
                 );
+            })()}
+
+            {/* 2. ฟอร์มทั้งหมดของระบบ Doctor IPD (ขับเคลื่อนจาก IPD_FORMS_REGISTRY) */}
+            {activeRegistryForms.map((form) => {
+                const formPages = pages
+                    .map((p, idx) => ({ p, idx }))
+                    .filter((item) => item.p.formId === form.id);
+                const savedPagesCount = formPages.filter((item) => item.p.kind !== 'empty_form').length;
+                const hasRecords = savedPagesCount > 0;
+                const tabAccent = form.binderAccentClass || 'border-l-indigo-500';
+
+                return (
+                    <div key={form.id} className="space-y-1">
+                        <div className="flex items-center justify-between gap-1 px-1 pt-1">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-[11px] font-bold text-slate-700">
+                                    {form.shortTitle}
+                                </span>
+                                <span
+                                    className={`shrink-0 rounded px-1.5 py-0.2 text-[10px] font-semibold ${
+                                        hasRecords
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                >
+                                    {hasRecords ? `${savedPagesCount} แผ่น` : 'ว่าง'}
+                                </span>
+                            </div>
+                            {form.createUrl && (
+                                <Link
+                                    href={buildIpdFormUrl(form.createUrl, {
+                                        an: patient.an,
+                                        hn: patient.hn,
+                                    })}
+                                    className="shrink-0 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                                    title={`สร้าง ${form.shortTitle} ใหม่`}
+                                >
+                                    + สร้าง
+                                </Link>
+                            )}
+                        </div>
+
+                        {formPages.map(({ p, idx }) => {
+                            const isCurrent =
+                                idx === currentPageIdx || (secondPage && idx === currentPageIdx + 1);
+                            const strokesCount = (localStrokesMap[p.id] || []).length;
+                            const textCount = (localTextBlocksMap[p.id] || []).length;
+                            const isDirty = !!dirtySheets[p.id];
+                            const isEmpty = p.kind === 'empty_form';
+
+                            return (
+                                <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => goToPage(idx)}
+                                    className={`w-full rounded-lg border border-l-4 px-3 py-2 text-left transition-all ${tabAccent} ${
+                                        isCurrent
+                                            ? 'border-indigo-400 bg-indigo-50/95 shadow-xs'
+                                            : isEmpty
+                                            ? 'border-dashed border-slate-200 bg-white/70 opacity-80 hover:bg-slate-50 hover:opacity-100'
+                                            : 'border-slate-200 bg-slate-50/80 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span
+                                            className={`truncate text-xs ${
+                                                isEmpty
+                                                    ? 'font-medium text-slate-500'
+                                                    : 'font-bold text-slate-800'
+                                            }`}
+                                        >
+                                            {p.tabTitle}
+                                        </span>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                            {(strokesCount > 0 || textCount > 0 || isDirty) && (
+                                                <span
+                                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                                        isDirty
+                                                            ? 'bg-amber-100 text-amber-800'
+                                                            : 'bg-blue-100 text-blue-700'
+                                                    }`}
+                                                    title="มีโน้ตปากกาหรือข้อความ OCR"
+                                                >
+                                                    {textCount > 0 ? `T${textCount}` : ''}
+                                                    {strokesCount > 0 ? ` ✎${strokesCount}` : ''}
+                                                </span>
+                                            )}
+                                            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-500 shadow-2xs">
+                                                #{p.sheetNumber}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                                        {p.subLabel}
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                );
             })}
+
+            {/* 3. ฟอร์มเพิ่มเติมในระบบที่เตรียมเปิดใช้งาน */}
+            {plannedRegistryForms.length > 0 && (
+                <div className="border-t border-slate-200 pt-2.5">
+                    <div className="mb-1.5 px-1 text-[10px] font-bold tracking-wide text-slate-400 uppercase">
+                        ฟอร์มเพิ่มเติมในระบบ (เร็วๆ นี้)
+                    </div>
+                    <div className="space-y-1">
+                        {plannedRegistryForms.map((form) => (
+                            <div
+                                key={form.id}
+                                className={`flex items-center justify-between rounded-lg border border-dashed border-l-4 border-slate-200 bg-slate-50/50 px-2.5 py-1.5 text-slate-400 ${
+                                    form.binderAccentClass || 'border-l-slate-300'
+                                }`}
+                                title={form.description}
+                            >
+                                <span className="truncate text-[11px] font-medium">{form.shortTitle}</span>
+                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500">
+                                    เร็วๆ นี้
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
         </div>
     );
 
@@ -1063,7 +1276,10 @@ export default function ChartFlipbook({
                         <span className="hidden sm:inline">{isFullscreen ? 'ออกเต็มจอ' : 'เต็มจอ'}</span>
                     </button>
 
-                    {(admissionNotes.length > 0 || dischargeSummaries.length > 0) && (
+                    {currentPage?.kind !== 'empty_form' &&
+                        (inpatientSummaries.length > 0 ||
+                            admissionNotes.length > 0 ||
+                            dischargeSummaries.length > 0) && (
                         <button
                             type="button"
                             onClick={handleEditCurrentPage}

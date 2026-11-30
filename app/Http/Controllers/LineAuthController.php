@@ -392,7 +392,7 @@ class LineAuthController extends Controller
 
     private function loginOnCurrentHost(Request $request, User $user, string $intent, LineMessagingService $messaging, string $lineUserId)
     {
-        Auth::login($user);
+        Auth::login($user, \App\Support\MobileDevice::isAndroidOrApple($request));
         $request->session()->regenerate();
         $intended = $request->session()->pull('url.intended');
         $base = PostLoginRedirect::currentBase($request);
@@ -429,7 +429,7 @@ class LineAuthController extends Controller
                 ->withErrors(['email' => 'ไม่พบบัญชีผู้ใช้']);
         }
 
-        Auth::login($user);
+        Auth::login($user, \App\Support\MobileDevice::isAndroidOrApple($request));
         $request->session()->regenerate();
         $intended = $request->session()->pull('url.intended');
         $base = PostLoginRedirect::currentBase($request);

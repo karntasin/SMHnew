@@ -894,6 +894,7 @@ export default function Show({ document, directors, departments, users = [], cur
                 onOpenChange={setIsMemoOpen}
                 document={document}
                 senderInfo={{
+                    prefix: (document.actions.find(a => a.action_type === 'submit_boss')?.sender as any)?.prefix || (document.creator as any)?.prefix || null,
                     name: document.actions.find(a => a.action_type === 'submit_boss')?.sender?.name || document.creator?.name || document.sender_name || 'เจ้าหน้าที่',
                     position: (document.actions.find(a => a.action_type === 'submit_boss')?.sender as any)?.position || (document.creator as any)?.position || 'เจ้าหน้าที่',
                     submitted_at: document.actions.find(a => a.action_type === 'submit_boss')?.created_at || document.document_date,

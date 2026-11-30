@@ -204,7 +204,8 @@ class SyncSidebarMenusSeeder extends Seeder
         $this->syncGroup($admin, ['จัดการงานเอกสาร'], 'จัดการงานเอกสาร', 'FileText', 8, [
             ['title' => 'พิมพ์หนังสือราชการ', 'icon' => 'Mic', 'route' => 'admin-docs.memos.index', 'order' => 1],
             ['title' => 'สรุปหนังสือด้วย AI', 'icon' => 'FileSignature', 'route' => 'admin-docs.ai_summarizer', 'order' => 2],
-            ['title' => 'ตั้งค่าหัวกระดาษ', 'icon' => 'Settings2', 'route' => 'admin-docs.memos.settings', 'order' => 3],
+            ['title' => 'แปลง PDF เป็น Word', 'icon' => 'FileUp', 'route' => 'admin-docs.pdf_to_word.index', 'order' => 3],
+            ['title' => 'ตั้งค่าหัวกระดาษ', 'icon' => 'Settings2', 'route' => 'admin-docs.memos.settings', 'order' => 4],
         ], 'จัดการงานเอกสาร');
 
         $this->moveStaleLeaves($admin, [

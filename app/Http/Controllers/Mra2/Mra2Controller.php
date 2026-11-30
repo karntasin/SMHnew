@@ -165,20 +165,24 @@ class Mra2Controller extends Controller
         }
 
         try {
-            $visitType = $request->input('visit_type'); // 'opd', 'ipd', or null
-            $limit = min(max((int) $request->input('limit', 25), 5), 50);
+            $visitType = $request->input('visit_type'); // 'opd', 'ipd', 'all', or null
+            $dateFrom = $this->parseDateParam($request->input('date_from'));
+            $dateTo = $this->parseDateParam($request->input('date_to'));
+            $defaultLimit = ($dateFrom || $dateTo) ? 100 : 50;
+            $limit = min(max((int) $request->input('limit', $defaultLimit), 5), 200);
 
             // 1. ถ้าส่ง HN มาตรงๆ และเป็นตัวเลข
             if (ctype_digit($search) && strlen($search) <= 9) {
                 $patient = $this->hosxpService->findPatient($search);
                 if ($patient) {
                     $canonicalHn = $patient['hn'] ?? $this->hosxpService->normalizeHn($search);
-                    $recentVisits = $this->hosxpService->getRecentVisits($canonicalHn, $limit, $visitType);
+                    $recentVisits = $this->hosxpService->getRecentVisits($canonicalHn, $limit, $visitType, $dateFrom, $dateTo);
 
                     return response()->json([
                         'patient' => $patient,
                         'recent_visits' => $recentVisits,
                         'patients' => [$patient],
+                        'limit' => $limit,
                     ]);
                 }
             }
@@ -194,12 +198,13 @@ class Mra2Controller extends Controller
             if (count($patients) === 1) {
                 $patient = $patients[0];
                 $canonicalHn = $patient['hn'];
-                $recentVisits = $this->hosxpService->getRecentVisits($canonicalHn, $limit, $visitType);
+                $recentVisits = $this->hosxpService->getRecentVisits($canonicalHn, $limit, $visitType, $dateFrom, $dateTo);
 
                 return response()->json([
                     'patient' => $patient,
                     'recent_visits' => $recentVisits,
                     'patients' => $patients,
+                    'limit' => $limit,
                 ]);
             }
 
@@ -212,6 +217,19 @@ class Mra2Controller extends Controller
             ]);
         } catch (\Throwable $e) {
             return response()->json(['error' => 'เกิดข้อผิดพลาดในการเชื่อมต่อ HOSxP: ' . $e->getMessage()], 500);
+        }
+    }
+
+    private function parseDateParam(mixed $value): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', trim($value))?->toDateString();
+        } catch (\Throwable) {
+            return null;
         }
     }
 

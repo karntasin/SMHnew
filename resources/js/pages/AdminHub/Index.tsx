@@ -94,6 +94,7 @@ export default function AdminHub() {
       links: [
         { label: 'พิมพ์หนังสือราชการ', href: route('admin-docs.memos.index') },
         { label: 'เขียนหนังสือใหม่', href: route('admin-docs.memos.create') },
+        { label: 'แปลง PDF เป็น Word (Thai OCR)', href: route('admin-docs.pdf_to_word.index') },
         { label: 'ตั้งค่าหัวกระดาษ', href: route('admin-docs.memos.settings') },
         { label: 'สรุปหนังสือด้วย AI', href: route('admin-docs.ai_summarizer') },
       ]

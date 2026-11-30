@@ -440,6 +440,22 @@
             margin: 12mm 10mm;
         }
     }
+
+    /* Isolate #official-memo-print-area if printed directly via Ctrl+P */
+    body:has(#official-memo-print-area) > *:not([data-radix-portal]) {
+        display: none !important;
+    }
+    body:has(#official-memo-print-area) [role="dialog"] {
+        position: static !important;
+        transform: none !important;
+        max-width: none !important;
+        max-height: none !important;
+        width: 100% !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+    }
 }
 
 /* Modern Calendar Custom Styling */

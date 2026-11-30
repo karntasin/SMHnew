@@ -286,14 +286,20 @@ class DocumentController extends Controller
         ]);
     }
 
-    public function directorInbox(Request $request)
+    private function directorAccessFlags(User $user): array
     {
-        $user = Auth::user();
-
         $isDirector = $user->hasAnyRole(['boss', 'Boss'])
             || str_contains($user->position ?? '', 'ผู้อำนวยการ')
             || str_contains($user->position ?? '', 'ผอ.');
         $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
+
+        return [$isDirector, $isAdmin];
+    }
+
+    public function directorInbox(Request $request)
+    {
+        $user = Auth::user();
+        [$isDirector, $isAdmin] = $this->directorAccessFlags($user);
 
         if (!$isDirector && !$isAdmin) {
             abort(403, 'เฉพาะตำแหน่งผู้อำนวยการและผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
@@ -308,10 +314,10 @@ class DocumentController extends Controller
 
         $pendingActionIds = $pendingQuery->pluck('document_id');
 
-        $documents = Document::with(['creator', 'department', 'actions' => function ($q) use ($user) {
+        $documents = Document::with(['creator', 'department', 'actions' => function ($q) use ($user, $isAdmin) {
             $q->where('action_type', 'submit_boss')
-                ->where('receiver_user_id', $user->id)
                 ->where('status', 'pending')
+                ->when(!$isAdmin, fn ($query) => $query->where('receiver_user_id', $user->id))
                 ->with('sender');
         }])
             ->whereIn('id', $pendingActionIds)
@@ -339,11 +345,7 @@ class DocumentController extends Controller
     public function directorShow(Document $document)
     {
         $user = Auth::user();
-
-        $isDirector = $user->hasAnyRole(['boss', 'Boss'])
-            || str_contains($user->position ?? '', 'ผู้อำนวยการ')
-            || str_contains($user->position ?? '', 'ผอ.');
-        $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
+        [$isDirector, $isAdmin] = $this->directorAccessFlags($user);
 
         if (!$isDirector && !$isAdmin) {
             abort(403, 'เฉพาะตำแหน่งผู้อำนวยการและผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
@@ -843,8 +845,15 @@ EOT;
 
     public function approve(Request $request, Document $document, DocumentAction $action)
     {
-        if (Auth::id() !== $action->receiver_user_id) {
-            abort(403);
+        $user = Auth::user();
+        [, $isAdmin] = $this->directorAccessFlags($user);
+
+        if ((int) $action->document_id !== (int) $document->id) {
+            abort(404);
+        }
+
+        if ((int) Auth::id() !== (int) $action->receiver_user_id && !$isAdmin) {
+            abort(403, 'คุณไม่มีสิทธิ์พิจารณาและลงนามหนังสือฉบับนี้');
         }
 
         if ($action->action_type !== 'submit_boss' || $action->status !== 'pending') {
@@ -1478,57 +1487,226 @@ EOT;
         }
     }
 
-    public function exportMemoPdf(Document $document, ThaiPdfService $pdf)
+    private function canViewDocument(User $user, Document $document): bool
     {
-        $document->load(['creator', 'department', 'actions.sender']);
+        try {
+            $canViewAll = $user->hasAnyRole(['admin', 'Admin', 'superUser', 'boss', 'Boss']);
+        } catch (\Throwable $e) {
+            $canViewAll = false;
+        }
+
+        if ($canViewAll) {
+            return true;
+        }
+
+        return (int) $document->department_id === (int) $user->department_id
+            || (int) $document->user_id === (int) $user->id
+            || $document->actions()->where(function ($q) use ($user) {
+                $q->where('receiver_user_id', $user->id)
+                    ->orWhere('receiver_department_id', $user->department_id)
+                    ->orWhere('sender_id', $user->id);
+            })->exists();
+    }
+
+    private function toImageDataUri(?string $relativePath, ?string $fallbackPublicPath = null): ?string
+    {
+        if ($relativePath) {
+            $fullPath = storage_path('app/public/' . ltrim($relativePath, '/'));
+            if (file_exists($fullPath)) {
+                $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION)) ?: 'png';
+                return 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($fullPath));
+            }
+        }
+
+        if ($fallbackPublicPath && file_exists($fallbackPublicPath)) {
+            $ext = strtolower(pathinfo($fallbackPublicPath, PATHINFO_EXTENSION)) ?: 'png';
+            return 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($fallbackPublicPath));
+        }
+
+        return null;
+    }
+
+    /**
+     * Load a signature image, strip white/near-white background to transparent,
+     * and tightly crop empty padding so text sits exactly 1 line below the ink.
+     */
+    private function toSignatureDataUri(?string $relativePath, ?string $fallbackPublicPath = null): ?string
+    {
+        $resolvedPath = null;
+        if ($relativePath) {
+            $candidate = storage_path('app/public/' . ltrim($relativePath, '/'));
+            if (file_exists($candidate)) {
+                $resolvedPath = $candidate;
+            }
+        }
+        if (!$resolvedPath && $fallbackPublicPath && file_exists($fallbackPublicPath)) {
+            $resolvedPath = $fallbackPublicPath;
+        }
+        if (!$resolvedPath) {
+            return null;
+        }
+
+        if (!function_exists('imagecreatefromstring')) {
+            return $this->toImageDataUri($relativePath, $fallbackPublicPath);
+        }
+
+        $raw = @file_get_contents($resolvedPath);
+        if ($raw === false) {
+            return null;
+        }
+        $src = @imagecreatefromstring($raw);
+        if (!$src) {
+            return $this->toImageDataUri($relativePath, $fallbackPublicPath);
+        }
+
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $dst = imagecreatetruecolor($w, $h);
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+        imagefill($dst, 0, 0, $transparent);
+
+        $minX = $w;
+        $minY = $h;
+        $maxX = -1;
+        $maxY = -1;
+
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $rgba = imagecolorat($src, $x, $y);
+                $a = ($rgba >> 24) & 0x7F;
+                $r = ($rgba >> 16) & 0xFF;
+                $g = ($rgba >> 8) & 0xFF;
+                $b = $rgba & 0xFF;
+
+                // Treat already transparent or light gray/white halo pixels as transparent for a thinner, crisper stroke
+                if ($a >= 100 || ($r >= 185 && $g >= 185 && $b >= 185)) {
+                    continue;
+                }
+
+                $col = imagecolorallocatealpha($dst, $r, $g, $b, $a);
+                imagesetpixel($dst, $x, $y, $col);
+
+                if ($x < $minX) $minX = $x;
+                if ($y < $minY) $minY = $y;
+                if ($x > $maxX) $maxX = $x;
+                if ($y > $maxY) $maxY = $y;
+            }
+        }
+
+        imagedestroy($src);
+
+        if ($maxX >= $minX && $maxY >= $minY) {
+            $cropped = imagecrop($dst, [
+                'x' => $minX,
+                'y' => $minY,
+                'width' => $maxX - $minX + 1,
+                'height' => $maxY - $minY + 1,
+            ]);
+            if ($cropped !== false) {
+                imagedestroy($dst);
+                $dst = $cropped;
+                imagesavealpha($dst, true);
+            }
+        }
+
+        ob_start();
+        imagepng($dst);
+        $png = ob_get_clean();
+        imagedestroy($dst);
+
+        return $png ? 'data:image/png;base64,' . base64_encode($png) : $this->toImageDataUri($relativePath, $fallbackPublicPath);
+    }
+
+    public function exportMemoPdf(Request $request, Document $document, ThaiPdfService $pdf)
+    {
+        $user = Auth::user();
+        if ($user && !$this->canViewDocument($user, $document)) {
+            abort(403, 'คุณไม่มีสิทธิ์เข้าถึงหนังสือของแผนกอื่น');
+        }
+
+        $document->load(['creator', 'department', 'actions.sender', 'actions.receiverUser']);
 
         // ข้อมูลผู้ส่ง / นำเรียน
         $submitAction = $document->actions
             ->where('action_type', 'submit_boss')
             ->first();
 
+        $decisionAction = $document->actions
+            ->whereIn('action_type', ['approve', 'reject'])
+            ->sortByDesc('id')
+            ->first();
+
         $senderUser = $submitAction?->sender ?? $document->creator;
-        $senderName = $senderUser?->name ?? 'เจ้าหน้าที่';
+        $senderPrefix = trim((string) ($senderUser?->prefix ?? ''));
+        $senderName = trim((string) ($senderUser?->name ?? ($document->sender_name ?: 'เจ้าหน้าที่')));
+        if ($senderPrefix !== '' && str_starts_with($senderName, $senderPrefix)) {
+            $senderName = trim(mb_substr($senderName, mb_strlen($senderPrefix)));
+        }
         $senderPosition = $senderUser?->position ?? 'เจ้าหน้าที่';
         $submitDate = $submitAction?->created_at ?? $document->created_at;
 
         // รูปครุฑ Base64
-        $garudaPath = public_path('images/official/garuda.png');
-        $garudaSrc = file_exists($garudaPath)
-            ? 'data:image/png;base64,' . base64_encode(file_get_contents($garudaPath))
-            : null;
+        $garudaSrc = $this->toImageDataUri(null, public_path('images/official/garuda.png'));
 
-        // รูปลายเซ็น ผอ. Base64
-        $sigRelative = $document->director_signature_path ?: 'users/signatures/director_signature.png';
-        $sigFullPath = storage_path('app/public/' . $sigRelative);
-        if (!file_exists($sigFullPath)) {
-            $sigFullPath = public_path('images/official/director_signature.png');
-        }
-        $directorSigSrc = file_exists($sigFullPath)
-            ? 'data:image/png;base64,' . base64_encode(file_get_contents($sigFullPath))
-            : null;
-
-        // ผู้อำนวยการ
-        $directorName = 'สิทธินัย มณีแสง';
+        // สถานะการพิจารณาของ ผอ.
         $isApproved = in_array($document->status, ['approved', 'in_progress', 'completed']);
+        $isSigned = $isApproved || $document->status === 'rejected' || !empty($document->director_signed_at);
+
+        // รูปลายเซ็นและตราประทับ ผอ. (แสดงเมื่อมีการลงนามแล้ว)
+        $directorSigSrc = null;
+        $directorStampSrc = null;
+        if ($isSigned) {
+            $sigRelative = $document->director_signature_path ?: 'users/signatures/director_signature.png';
+            $directorSigSrc = $this->toSignatureDataUri($sigRelative, public_path('images/official/director_signature.png'));
+            $directorStampSrc = $this->toImageDataUri($document->stamp_path);
+        }
+
+        // ชื่อ ชั้นยศ/คำนำหน้า และตำแหน่ง ผอ.
+        $directorUser = $submitAction?->receiverUser;
+        if (!$directorUser && $decisionAction?->sender && $this->directorAccessFlags($decisionAction->sender)[0]) {
+            $directorUser = $decisionAction->sender;
+        }
+        if (!$directorUser) {
+            $directorUser = User::where('name', 'like', '%สิทธินัย%')
+                ->orWhere('position', 'like', '%ผู้อำนวยการโรงพยาบาล%')
+                ->first();
+        }
+        $directorPrefix = trim((string) ($directorUser?->prefix ?? ''));
+        $directorName = trim((string) ($directorUser?->name ?: 'สิทธินัย มณีแสง'));
+        if ($directorPrefix !== '' && str_starts_with($directorName, $directorPrefix)) {
+            $directorName = trim(mb_substr($directorName, mb_strlen($directorPrefix)));
+        }
+        $directorPosition = $directorUser?->position ?: 'ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท';
 
         [$fontRegularUri, $fontBoldUri] = $pdf->fontUris('thsarabunnew');
 
         $agencyName = 'โรงพยาบาลค่ายสุรสิงหนาท' . ($document->department ? ' (' . $document->department->name . ')' : '');
 
+        $memoParagraphs = $this->formatMemoParagraphs(
+            $document->summary_for_director,
+            $submitAction?->comment,
+            $document->description
+        );
+
         $html = view('pdf.document-memo', [
             'document' => $document,
             'agencyName' => $agencyName,
             'thaiDate' => $this->toThaiDate($document->document_date ?: now()),
-            'summaryText' => $document->summary_for_director ?: $submitAction?->comment,
-            'descriptionText' => $document->description,
+            'memoParagraphs' => $memoParagraphs,
+            'senderPrefix' => $senderPrefix,
             'senderName' => $senderName,
             'senderPosition' => $senderPosition,
             'submitThaiDate' => $this->toThaiDate($submitDate),
             'isApproved' => $isApproved,
-            'directorComment' => $document->director_comment,
+            'isSigned' => $isSigned,
+            'directorComment' => $document->director_comment ?: $decisionAction?->comment,
+            'directorPrefix' => $directorPrefix,
             'directorName' => $directorName,
+            'directorPosition' => $directorPosition,
             'directorSigSrc' => $directorSigSrc,
+            'directorStampSrc' => $directorStampSrc,
             'directorSignedDate' => $document->director_signed_at ? $this->toThaiDate($document->director_signed_at) : null,
             'fontRegularUri' => $fontRegularUri,
             'fontBoldUri' => $fontBoldUri,
@@ -1538,11 +1716,76 @@ EOT;
         $binary = $pdf->render($html, 'portrait', false, 'thsarabunnew');
         $cleanNumber = $document->document_number ? str_replace(['/', '\\', ' '], '-', $document->document_number) : 'doc-' . $document->id;
         $filename = 'memo-' . $cleanNumber . '.pdf';
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
 
         return response($binary, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="' . $filename . '"',
+            'Content-Disposition' => $disposition . '; filename="' . $filename . '"',
         ]);
+    }
+
+    /**
+     * Format memo body into clean paragraphs without duplicating summary/description
+     * and without turning mid-sentence newlines into separate indented paragraphs.
+     *
+     * @return string[]
+     */
+    private function formatMemoParagraphs(?string $summary, ?string $submitComment, ?string $description): array
+    {
+        $raw = trim((string) ($summary ?: $submitComment ?: $description ?: ''));
+        if ($raw === '') {
+            return [];
+        }
+
+        // Normalize line endings and collapse consecutive spaces/tabs
+        $normalized = str_replace(["\r\n", "\r"], "\n", $raw);
+        $blocks = preg_split('/\n\s*\n+/', $normalized) ?: [$normalized];
+        $paragraphs = [];
+
+        foreach ($blocks as $block) {
+            $lines = explode("\n", trim($block));
+            $current = '';
+
+            foreach ($lines as $line) {
+                $clean = trim((string) preg_replace('/[ \t]+/u', ' ', $line));
+                if ($clean === '') {
+                    continue;
+                }
+
+                // Start a new paragraph for numbered or bulleted list items
+                if ($current !== '' && preg_match('/^(?:\d+[.)]|[-•])\s+/u', $clean)) {
+                    $paragraphs[] = $current;
+                    $current = $clean;
+                } else {
+                    $current = $current === '' ? $clean : $current . ' ' . $clean;
+                }
+            }
+
+            if ($current !== '') {
+                $paragraphs[] = $this->insertThaiWordBreaks($current);
+            }
+        }
+
+        return $paragraphs;
+    }
+
+    /**
+     * Insert zero-width break hints before common Thai word boundaries
+     * so Dompdf can wrap long unspaced Thai clauses without leaving orphan lines.
+     */
+    private function insertThaiWordBreaks(string $text): string
+    {
+        $words = [
+            'โรงพยาบาล', 'กำลังพล', 'สนับสนุน', 'ยานพาหนะ', 'เรียบร้อย', 'มอบหมาย',
+            'เนื่องจาก', 'เกี่ยวกับ', 'ปฏิบัติ', 'ซักซ้อม', 'พระราช', 'พระบรม', 'พระเพลิง',
+            'สำหรับ', 'ระหว่าง', 'ตั้งแต่', 'ทั้งนี้', 'ดังนั้น', 'เพื่อให้', 'ได้รับ', 'แจ้งว่า',
+            'ทำการ', 'ขอรับ', 'ขอยืม', 'จำนวน', 'วันที่', 'ในช่วง', 'ถวาย', 'พร้อม',
+            'เดือน', 'หน่วย', 'และ', 'หรือ', 'เพื่อ', 'โดย', 'ตาม', 'จาก', 'ถึง', 'ซึ่ง', 'เนื่อง', 'ด้วย', 'คือ',
+        ];
+
+        $pattern = '/(?<=[ก-๙])(?=' . implode('|', array_map(fn ($w) => preg_quote($w, '/'), $words)) . ')/u';
+
+        return (string) preg_replace($pattern, "\u{200B}", $text);
     }
 
     private function toThaiDate($date): string

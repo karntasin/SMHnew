@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\FshhChat\FshhChatSyncService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -48,6 +49,21 @@ class FshhChatController extends Controller
 
         return redirect()->away(url('/dashboard'))
             ->with('error', $result['error'] ?? 'เปิด S-Chat ไม่สำเร็จ กรุณาผูก LINE ที่โปรไฟล์แล้วลองใหม่');
+    }
+
+    public function unreadCount(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json([
+                'unread_count' => 0,
+                'group_unread_count' => 0,
+                'dm_unread_count' => 0,
+                'supported' => false,
+            ], 401);
+        }
+
+        return response()->json($this->chat->getUnreadCount($user));
     }
 
     private function workerChatUrl(Request $request): string

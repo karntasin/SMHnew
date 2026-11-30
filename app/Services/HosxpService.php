@@ -561,8 +561,13 @@ class HosxpService
      *
      * @param  'all'|'opd'|'ipd'|null  $visitType
      */
-    public function getRecentVisits(string $hn, int $limit = 30, ?string $visitType = null): array
-    {
+    public function getRecentVisits(
+        string $hn,
+        int $limit = 30,
+        ?string $visitType = null,
+        ?string $dateFrom = null,
+        ?string $dateTo = null
+    ): array {
         try {
             $visitType = in_array($visitType, ['all', 'opd', 'ipd'], true) ? $visitType : null;
             $entries = collect();
@@ -571,10 +576,16 @@ class HosxpService
             if ($visitType === null || $visitType === 'ipd' || $visitType === 'all') {
                 $iptQuery = Ipt::query();
                 $this->applyHnFilter($iptQuery, $hn);
+                if ($dateFrom) {
+                    $iptQuery->where('regdate', '>=', $dateFrom);
+                }
+                if ($dateTo) {
+                    $iptQuery->where('regdate', '<=', $dateTo);
+                }
                 $iptRows = $iptQuery
                     ->orderByDesc('regdate')
                     ->orderByDesc('regtime')
-                    ->limit(50)
+                    ->limit(max($limit, 50))
                     ->get(['an', 'hn', 'vn', 'regdate', 'regtime', 'ward']);
 
                 foreach ($iptRows as $ipt) {
@@ -597,6 +608,12 @@ class HosxpService
                 $ovstQuery->where(function ($q) {
                     $q->whereNull('an')->orWhere('an', '');
                 });
+                if ($dateFrom) {
+                    $ovstQuery->where('vstdate', '>=', $dateFrom);
+                }
+                if ($dateTo) {
+                    $ovstQuery->where('vstdate', '<=', $dateTo);
+                }
 
                 $ovstRows = $ovstQuery
                     ->orderByDesc('vstdate')

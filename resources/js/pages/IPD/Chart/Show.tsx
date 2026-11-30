@@ -5,7 +5,7 @@ import { BreadcrumbItem } from '@/types';
 import { BookOpen, FileCheck2, FilePlus2, FileText, History } from 'lucide-react';
 import { DoctorItem } from '@/pages/IPD/AdmissionNote/components/DoctorPicker';
 import DoctorIpdSubNav from '@/pages/IPD/components/DoctorIpdSubNav';
-import { buildIpdFormUrl } from '@/pages/IPD/config/ipdFormsRegistry';
+import { buildIpdFormUrl, IPD_FORMS_REGISTRY } from '@/pages/IPD/config/ipdFormsRegistry';
 import ChartFlipbook, { FlipbookPageItem } from './components/ChartFlipbook';
 import ChartQuickEditDrawer, { QuickEditTarget } from './components/ChartQuickEditDrawer';
 import ChartRevisionModal from './components/ChartRevisionModal';
@@ -338,36 +338,30 @@ export default function IpdChartShow({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                            href={buildIpdFormUrl('/ipd/inpatient-summaries/create', {
-                                an: patient.an,
-                                hn: patient.hn,
-                            })}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100"
-                        >
-                            <FileText className="h-3.5 w-3.5" />
-                            <span>+ Admit Summary</span>
-                        </Link>
-                        <Link
-                            href={buildIpdFormUrl('/ipd/admission-notes/create', {
-                                an: patient.an,
-                                hn: patient.hn,
-                            })}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                        >
-                            <FilePlus2 className="h-3.5 w-3.5" />
-                            <span>+ Admission Note</span>
-                        </Link>
-                        <Link
-                            href={buildIpdFormUrl('/ipd/discharge-summaries/create', {
-                                an: patient.an,
-                                hn: patient.hn,
-                            })}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-100"
-                        >
-                            <FileCheck2 className="h-3.5 w-3.5" />
-                            <span>+ Discharge Summary</span>
-                        </Link>
+                        {IPD_FORMS_REGISTRY.filter((f) => f.status === 'active' && f.createUrl)
+                            .sort((a, b) => (a.binderOrder ?? 999) - (b.binderOrder ?? 999))
+                            .map((form) => (
+                                <Link
+                                    key={form.id}
+                                    href={buildIpdFormUrl(form.createUrl!, {
+                                        an: patient.an,
+                                        hn: patient.hn,
+                                    })}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                                        form.binderButtonClass ||
+                                        'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    {form.icon === 'discharge' ? (
+                                        <FileCheck2 className="h-3.5 w-3.5" />
+                                    ) : form.id === 'admission_note' ? (
+                                        <FilePlus2 className="h-3.5 w-3.5" />
+                                    ) : (
+                                        <FileText className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>+ {form.shortTitle}</span>
+                                </Link>
+                            ))}
                         <button
                             type="button"
                             onClick={() => {

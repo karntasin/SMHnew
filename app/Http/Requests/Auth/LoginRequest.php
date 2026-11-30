@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
+use App\Support\MobileDevice;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -64,7 +65,8 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        Auth::login($user, $this->boolean('remember'));
+        $remember = $this->boolean('remember') || MobileDevice::isAndroidOrApple($this);
+        Auth::login($user, $remember);
 
         RateLimiter::clear($this->throttleKey());
     }

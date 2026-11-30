@@ -88,9 +88,9 @@ resources/views/             # Blade views (non-Inertia)
 
 ## 5. PDPA – ข้อมูลส่วนบุคคล
 
-- **ห้ามส่ง** `hn`, `cid`, `fname+lname เต็ม` ออกนอก Service layer
+- **ห้ามส่ง** `hn`, `cid`, `fname+lname เต็ม` ออกนอก Service layer (ยกเว้นระบบ Doctor IPD `ipd.*` ที่อนุญาตให้แสดงชื่อ-นามสกุลเต็มได้ทั้งระบบ)
 - `App\Support\PiiMask` → ใช้สำหรับ mask ข้อมูลก่อนส่งไป Frontend
-- Middleware `MaskPiiResponse` → mask Inertia/JSON responses อัตโนมัติ
+- Middleware `MaskPiiResponse` → mask Inertia/JSON responses อัตโนมัติ (ยกเว้นชื่อใน `ipd.*` ตาม `config/pii.php` โดยยังคง mask `cid` ไว้)
 - ชื่อจริง: แสดงเต็ม | นามสกุล: แสดงเฉพาะพยัญชนะ 3 ตัวแรก + `***`
 
 ---
@@ -155,3 +155,11 @@ resources/views/             # Blade views (non-Inertia)
 ### 9.4 หัตถการและข้อมูลเฉพาะ (Procedures & Voice Dictation)
 - ช่องหัตถการผ่าตัด (เช่น Box 23 ใน Admit Summary) **ต้องแสดงเฉพาะชื่อหัตถการ (Name) เท่านั้น ไม่แสดงรหัส (Code)** ทั้งในหน้าฟอร์มและใบพิมพ์
 - ทุกฟอร์มควรมีปุ่มไมโครโฟนสั่งพิมพ์ด้วยเสียง (Voice Dictation) ในช่องข้อความสำคัญ
+
+### 9.5 แฟ้มประวัติผู้ป่วยใน (IPD Chart & Binder Tabs Standard)
+- ในหน้าแฟ้มประวัติ (`/ipd/charts/{identifier}`) **แถบคั่นแฟ้ม (Binder Tabs) ต้องแสดงฟอร์มทั้งหมดของผู้ป่วยคนนี้** (ทั้งที่ผูก `AN` และ `HN`) และแสดงรายการฟอร์มทั้งหมดของระบบ Doctor IPD ผ่าน `IPD_FORMS_REGISTRY` (`resources/js/pages/IPD/config/ipdFormsRegistry.ts`)
+- **ทุกครั้งที่มีการเพิ่มระบบหรือแบบฟอร์มใหม่ใน Doctor IPD**:
+  1. ต้องลงทะเบียนใน `IPD_FORMS_REGISTRY` (กำหนด `binderOrder`, `binderAccentClass`, `binderButtonClass`, `pageCount`)
+  2. ต้อง Query ข้อมูลของผู้ป่วยส่งไปยัง `IpdChartController::show()`
+  3. ต้องเชื่อมต่อตัวแสดงผล A4 ใน `ChartFlipbook.tsx` เพื่อให้ฟอร์มใหม่ปรากฏใน Binder Tabs และหน้าปกแฟ้มของผู้ป่วยทุกคนโดยอัตโนมัติ
+

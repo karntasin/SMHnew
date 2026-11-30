@@ -11,16 +11,19 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { Plus, Search, Eye, Send } from 'lucide-react';
+import { Plus, Search, Eye, Send, FileText, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import DocumentShell from './DocumentShell';
 import { DOCUMENT_STATUS_BADGE, DOCUMENT_STATUS_LABELS, documentBreadcrumbs } from './DocumentSubNav';
 import ForwardDocumentDialog from './ForwardDocumentDialog';
+import OfficialMemoDialog from './components/OfficialMemoDialog';
 
 interface Document {
     id: number;
     document_number: string;
     title: string;
+    description: string | null;
+    summary_for_director: string | null;
     status: string;
     urgency?: string;
     created_at: string;
@@ -28,7 +31,19 @@ interface Document {
     due_date?: string | null;
     origin_type: string;
     type: string;
-    creator?: { name: string };
+    sender_name?: string | null;
+    department?: { name: string } | null;
+    creator?: { name: string; prefix?: string | null; position?: string };
+    director_comment?: string | null;
+    director_signature_path?: string | null;
+    stamp_path?: string | null;
+    director_signed_at?: string | null;
+    actions?: {
+        action_type: string;
+        created_at?: string;
+        sender?: { name: string; prefix?: string | null; position?: string } | null;
+        receiver_user?: { name: string; prefix?: string | null; position?: string } | null;
+    }[];
     tracking_progress?: {
         total: number;
         acknowledged: number;
@@ -75,6 +90,8 @@ export default function Index({ documents, filters, statusCounts = {}, departmen
     const [search, setSearch] = useState(filters?.search || '');
     const [forwardDoc, setForwardDoc] = useState<Document | null>(null);
     const [isForwardOpen, setIsForwardOpen] = useState(false);
+    const [memoDoc, setMemoDoc] = useState<Document | null>(null);
+    const [isMemoOpen, setIsMemoOpen] = useState(false);
     const currentStatus = filters?.status || 'all';
 
     const apply = (status = currentStatus, page?: number) => {
@@ -226,6 +243,33 @@ export default function Index({ documents, filters, statusCounts = {}, departmen
                                         </TableCell>
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1.5">
+                                                {(['approved', 'in_progress', 'completed', 'rejected'].includes(doc.status) || !!doc.director_signed_at) && (
+                                                    <>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="rounded-xl border-violet-200 text-violet-700 hover:bg-violet-50 hover:text-violet-800"
+                                                            onClick={() => {
+                                                                setMemoDoc(doc);
+                                                                setIsMemoOpen(true);
+                                                            }}
+                                                            title="ดูแบบฟอร์มบันทึกข้อความ"
+                                                        >
+                                                            <FileText className="mr-1 h-3.5 w-3.5" /> บันทึกข้อความ
+                                                        </Button>
+                                                        <Button
+                                                            asChild
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="rounded-xl border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+                                                            title="ดาวน์โหลดบันทึกข้อความ (PDF)"
+                                                        >
+                                                            <a href={`${route('documents.memoPdf', doc.id)}?download=1`} target="_blank" rel="noopener noreferrer">
+                                                                <Download className="mr-1 h-3.5 w-3.5" /> PDF
+                                                            </a>
+                                                        </Button>
+                                                    </>
+                                                )}
                                                 {canForward && (
                                                     <Button
                                                         size="sm"
@@ -281,6 +325,20 @@ export default function Index({ documents, filters, statusCounts = {}, departmen
                     apply();
                 }}
             />
+
+            {memoDoc && (
+                <OfficialMemoDialog
+                    open={isMemoOpen}
+                    onOpenChange={setIsMemoOpen}
+                    document={memoDoc}
+                    senderInfo={{
+                        prefix: memoDoc.actions?.find((a) => a.action_type === 'submit_boss')?.sender?.prefix || memoDoc.creator?.prefix || null,
+                        name: memoDoc.actions?.find((a) => a.action_type === 'submit_boss')?.sender?.name || memoDoc.creator?.name || memoDoc.sender_name || 'เจ้าหน้าที่',
+                        position: memoDoc.actions?.find((a) => a.action_type === 'submit_boss')?.sender?.position || memoDoc.creator?.position || 'เจ้าหน้าที่',
+                        submitted_at: memoDoc.actions?.find((a) => a.action_type === 'submit_boss')?.created_at || memoDoc.document_date,
+                    }}
+                />
+            )}
         </DocumentShell>
     );
 }

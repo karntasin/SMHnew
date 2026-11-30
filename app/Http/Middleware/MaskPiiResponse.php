@@ -24,8 +24,17 @@ class MaskPiiResponse
         $allowRaw = $request->attributes->get('pii.allow_raw') === true
             || in_array($routeName, $rawRoutes, true);
 
+        $rawNamePrefixes = config('pii.raw_name_route_prefixes', ['ipd.']);
+        $allowRawNames = $request->attributes->get('pii.allow_raw_names') === true
+            || $request->is('ipd', 'ipd/*', 'api/ipd', 'api/ipd/*')
+            || collect($rawNamePrefixes)->contains(fn (string $prefix) => $prefix !== '' && str_starts_with($routeName, $prefix));
+
         if ($allowRaw) {
             PiiMask::allowRawForRequest(true);
+        }
+
+        if ($allowRawNames) {
+            PiiMask::allowRawNamesForRequest(true);
         }
 
         try {
@@ -81,6 +90,7 @@ class MaskPiiResponse
             return $response;
         } finally {
             PiiMask::allowRawForRequest(false);
+            PiiMask::allowRawNamesForRequest(false);
         }
     }
 

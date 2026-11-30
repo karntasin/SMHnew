@@ -203,24 +203,38 @@ class IpdChartController extends Controller
 
         $identifier = trim($identifier);
 
+        // ระบุ HN ของผู้ป่วยให้ชัดเจน เพื่อดึงฟอร์มทั้งหมดของผู้ป่วยคนนี้ (ทั้งที่ผูก AN และ HN)
+        $resolvedHn = IpdAdmissionNote::where('an', $identifier)->orWhere('hn', $identifier)->value('hn')
+            ?: IpdInpatientSummary::where('an', $identifier)->orWhere('hn', $identifier)->value('hn')
+            ?: IpdDischargeSummary::where('an', $identifier)->orWhere('hn', $identifier)->value('hn');
+
+        $hosxpInfo = null;
+        if (! $resolvedHn) {
+            $hosxpInfo = $this->hosxpService->getInpatientSummaryPrefill($identifier)
+                ?: ($this->hosxpService->getDischargeSummaryPrefill($identifier)
+                    ?: $this->hosxpService->getAdmissionNotePrefill($identifier));
+            $resolvedHn = $hosxpInfo['hn'] ?? null;
+        }
+
+        $patientScope = function ($q) use ($identifier, $resolvedHn) {
+            $q->where('an', $identifier)->orWhere('hn', $identifier);
+            if (! empty($resolvedHn) && $resolvedHn !== $identifier) {
+                $q->orWhere('hn', $resolvedHn);
+            }
+        };
+
         $admissionNotes = IpdAdmissionNote::with(['creator:id,name', 'updater:id,name'])
-            ->where(function ($q) use ($identifier) {
-                $q->where('an', $identifier)->orWhere('hn', $identifier);
-            })
+            ->where($patientScope)
             ->orderBy('id')
             ->get();
 
         $inpatientSummaries = IpdInpatientSummary::with(['creator:id,name', 'updater:id,name'])
-            ->where(function ($q) use ($identifier) {
-                $q->where('an', $identifier)->orWhere('hn', $identifier);
-            })
+            ->where($patientScope)
             ->orderBy('id')
             ->get();
 
         $dischargeSummaries = IpdDischargeSummary::with(['creator:id,name', 'updater:id,name'])
-            ->where(function ($q) use ($identifier) {
-                $q->where('an', $identifier)->orWhere('hn', $identifier);
-            })
+            ->where($patientScope)
             ->orderBy('id')
             ->get();
 
@@ -267,8 +281,7 @@ class IpdChartController extends Controller
             ->mapWithKeys(fn (IpdChartAnnotation $ann) => [$ann->sheet_key => $ann->text_blocks_json ?? []])
             ->toArray();
 
-        $hosxpInfo = null;
-        if (! $firstAdm && ! $firstSum && ! $firstDc) {
+        if (! $hosxpInfo && ! $firstAdm && ! $firstSum && ! $firstDc) {
             $hosxpInfo = $this->hosxpService->getInpatientSummaryPrefill($identifier)
                 ?: ($this->hosxpService->getDischargeSummaryPrefill($identifier)
                     ?: $this->hosxpService->getAdmissionNotePrefill($identifier));

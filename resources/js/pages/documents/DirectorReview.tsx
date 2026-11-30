@@ -357,6 +357,7 @@ export default function DirectorReview({ document, pendingAction, departments = 
                 onOpenChange={setIsMemoOpen}
                 document={document}
                 senderInfo={{
+                    prefix: (pendingAction.sender as any)?.prefix || (document.creator as any)?.prefix || null,
                     name: pendingAction.sender?.name || document.creator?.name || 'เจ้าหน้าที่',
                     position: (pendingAction.sender as any)?.position || 'เจ้าหน้าที่',
                     submitted_at: pendingAction.created_at,

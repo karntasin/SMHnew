@@ -19,6 +19,7 @@ class AuthenticatedSessionController extends Controller
     private const ALLOWED_POST_LOGIN_REDIRECTS = [
         '/settings/password',
         '/settings/profile',
+        '/s-chat',
     ];
 
     /**

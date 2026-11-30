@@ -335,9 +335,7 @@ export default function Form({
     if (!identifier) return;
 
     try {
-      const res = await axios.get('/api/ipd/inpatient-summaries/prefill', {
-        params: { an_or_hn: identifier },
-      });
+      const res = await axios.get(`/ipd/api/inpatient-summaries/${encodeURIComponent(identifier)}/prefill`);
       if (res.data && res.data.success && res.data.prefill) {
         setFormData((prev) => ({
           ...prev,

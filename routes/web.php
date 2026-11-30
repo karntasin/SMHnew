@@ -81,6 +81,7 @@ Route::middleware([\App\Http\Middleware\EnsureHosxpOrAuth::class])->prefix('sett
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/fshh-chat/open', [App\Http\Controllers\FshhChatController::class, 'open'])->name('fshh-chat.open');
+    Route::get('/fshh-chat/unread-count', [App\Http\Controllers\FshhChatController::class, 'unreadCount'])->name('fshh-chat.unread-count');
 
     // Calendar JSON events & actions
     Route::get('/calendar/events', [App\Http\Controllers\CalendarController::class, 'events'])->name('calendar.events');
@@ -437,6 +438,14 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
 
     Route::prefix('admin-docs')->name('admin-docs.')->group(function () {
         Route::get('/ai-summarizer', [App\Http\Controllers\Document\DocumentController::class, 'aiSummarizer'])->name('ai_summarizer');
+
+        Route::prefix('pdf-to-word')->name('pdf_to_word.')->group(function () {
+            Route::get('/', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'index'])->name('index');
+            Route::post('/ocr', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'ocr'])
+                ->middleware('throttle:15,1')
+                ->name('ocr');
+            Route::post('/export', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'export'])->name('export');
+        });
 
         Route::prefix('memos')->name('memos.')->group(function () {
             Route::get('/', [App\Http\Controllers\AdminDocs\OfficialMemoController::class, 'index'])->name('index');

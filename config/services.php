@@ -99,7 +99,9 @@ return [
     'openthai_ocr' => [
         'enabled' => env('OPENTHAI_OCR_ENABLED', false),
         'url' => rtrim(env('OPENTHAI_OCR_URL', 'http://192.168.1.191:8001'), '/'),
-        'timeout' => (int) env('OPENTHAI_OCR_TIMEOUT', 45),
+        'markdown_endpoint' => env('OPENTHAI_OCR_MARKDOWN_PATH', '/api/v1/summarize'),
+        'timeout' => (int) env('OPENTHAI_OCR_TIMEOUT', 60),
+        'python_bin' => env('PYTHON_BIN', ''),
     ],
 
     'im_agent' => [

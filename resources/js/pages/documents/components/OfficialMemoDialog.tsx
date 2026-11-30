@@ -22,13 +22,20 @@ interface OfficialMemoDialogProps {
         document_date: string;
         department?: { name: string } | null;
         sender_name?: string | null;
-        creator?: { name: string; position?: string } | null;
+        creator?: { name: string; prefix?: string | null; position?: string } | null;
         status?: string;
         director_comment?: string | null;
         director_signature_path?: string | null;
+        stamp_path?: string | null;
         director_signed_at?: string | null;
+        actions?: {
+            action_type: string;
+            sender?: { name: string; prefix?: string | null; position?: string } | null;
+            receiver_user?: { name: string; prefix?: string | null; position?: string } | null;
+        }[];
     };
     senderInfo?: {
+        prefix?: string | null;
         name: string;
         position?: string;
         submitted_at?: string;
@@ -48,6 +55,38 @@ function formatThaiDateLong(dateStr?: string | null): string {
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear() + 543}`;
 }
 
+function formatMemoParagraphs(summary?: string | null, description?: string | null): string[] {
+    const raw = (summary || description || '').trim();
+    if (!raw) return [];
+
+    const normalized = raw.replace(/\r\n|\r/g, '\n');
+    const blocks = normalized.split(/\n\s*\n+/);
+    const paragraphs: string[] = [];
+
+    for (const block of blocks) {
+        const lines = block.trim().split('\n');
+        let current = '';
+
+        for (const line of lines) {
+            const clean = line.replace(/[ \t]+/g, ' ').trim();
+            if (!clean) continue;
+
+            if (current && /^(?:\d+[.)]|[-•])\s+/.test(clean)) {
+                paragraphs.push(current);
+                current = clean;
+            } else {
+                current = current ? `${current} ${clean}` : clean;
+            }
+        }
+
+        if (current) {
+            paragraphs.push(current);
+        }
+    }
+
+    return paragraphs;
+}
+
 export default function OfficialMemoDialog({
     open,
     onOpenChange,
@@ -57,21 +96,37 @@ export default function OfficialMemoDialog({
     overrideStatus,
 }: OfficialMemoDialogProps) {
     const handlePrint = () => {
-        window.print();
+        window.open(route('documents.memoPdf', document.id), '_blank');
     };
 
     const handleDownloadPdf = () => {
-        window.open(route('documents.memoPdf', document.id), '_blank');
+        window.open(`${route('documents.memoPdf', document.id)}?download=1`, '_blank');
     };
 
     const currentStatus = overrideStatus || document.status;
     const isApproved = ['approved', 'in_progress', 'completed'].includes(currentStatus || '');
     const isRejected = currentStatus === 'rejected';
+    const isSigned = isApproved || isRejected || !!document.director_signed_at;
     const comment = overrideComment !== undefined ? overrideComment : document.director_comment;
 
-    const senderName = senderInfo?.name || document.creator?.name || document.sender_name || 'เจ้าหน้าที่ผู้เสนอ';
+    const stripPrefix = (name: string, prefix: string) => {
+        if (prefix && name.startsWith(prefix)) {
+            return name.slice(prefix.length).trim();
+        }
+        return name;
+    };
+
+    const senderPrefix = (senderInfo?.prefix || document.creator?.prefix || '').trim();
+    const senderName = stripPrefix((senderInfo?.name || document.creator?.name || document.sender_name || 'เจ้าหน้าที่ผู้เสนอ').trim(), senderPrefix);
     const senderPosition = senderInfo?.position || document.creator?.position || 'เจ้าหน้าที่';
     const submitDate = senderInfo?.submitted_at || document.document_date;
+
+    const submitAction = document.actions?.find((a) => a.action_type === 'submit_boss');
+    const decisionAction = document.actions?.find((a) => a.action_type === 'approve' || a.action_type === 'reject');
+    const directorUser = submitAction?.receiver_user || decisionAction?.sender;
+    const directorPrefix = (directorUser?.prefix || '').trim();
+    const directorName = stripPrefix((directorUser?.name || 'สิทธินัย มณีแสง').trim(), directorPrefix);
+    const directorPosition = directorUser?.position || 'ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท';
 
     const signaturePath = document.director_signature_path || 'users/signatures/director_signature.png';
 
@@ -106,131 +161,152 @@ export default function OfficialMemoDialog({
                     {/* A4 Paper Container */}
                     <div
                         id="official-memo-print-area"
-                        className="w-full max-w-[210mm] min-h-[297mm] bg-white text-black p-[20mm_18mm_20mm_22mm] shadow-xl border border-slate-300 print:shadow-none print:border-none print:m-0 print:w-full print:p-0 leading-relaxed font-sans"
+                        className="w-full max-w-[210mm] min-h-[297mm] bg-white text-black p-[15mm_20mm_15mm_30mm] shadow-xl border border-slate-300 print:shadow-none print:border-none print:m-0 print:w-full print:p-0 leading-[1.3] font-sans"
                         style={{ fontFamily: "'TH Sarabun New', 'Sarabun', Tahoma, sans-serif" }}
                     >
-                        {/* Header: Garuda & Title */}
-                        <div className="flex items-center justify-between mb-4">
-                            <div className="w-20">
+                        {/* Header: Garuda (1.5cm x 1.38cm) & Title */}
+                        <div className="grid grid-cols-12 items-end mb-2">
+                            <div className="col-span-2">
                                 <img
                                     src={assetUrl('images/official/garuda.png')}
                                     alt="ตราครุฑ"
-                                    className="h-16 w-auto object-contain"
+                                    className="h-[15mm] w-[13.8mm] object-contain"
                                     onError={(e) => {
                                         (e.target as HTMLElement).style.display = 'none';
                                     }}
                                 />
                             </div>
-                            <div className="flex-1 text-center pr-20">
-                                <h1 className="text-3xl font-extrabold tracking-wide">บันทึกข้อความ</h1>
+                            <div className="col-span-8 text-center">
+                                <h1 className="text-[29pt] font-bold leading-none">บันทึกข้อความ</h1>
                             </div>
+                            <div className="col-span-2" />
                         </div>
 
-                        {/* Metadata table */}
-                        <div className="text-base space-y-1.5 border-b border-black pb-3 mb-4">
-                            <div className="flex">
-                                <span className="font-bold w-24 shrink-0">ส่วนราชการ</span>
-                                <span className="flex-1">
+                        {/* Metadata */}
+                        <div className="text-base space-y-1">
+                            <div>
+                                <span className="font-bold">ส่วนราชการ</span>
+                                <span className="ml-2">
                                     โรงพยาบาลค่ายสุรสิงหนาท
                                     {document.department ? ` (${document.department.name})` : ''}
                                 </span>
                             </div>
-                            <div className="flex justify-between">
-                                <div className="flex">
-                                    <span className="font-bold w-24 shrink-0">ที่</span>
-                                    <span>{document.document_number || '-'}</span>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <span className="font-bold">ที่</span>
+                                    <span className="ml-2">{document.document_number || '-'}</span>
                                 </div>
-                                <div className="flex">
-                                    <span className="font-bold mr-2">วันที่</span>
-                                    <span>{formatThaiDateLong(document.document_date)}</span>
+                                <div>
+                                    <span className="font-bold">วันที่</span>
+                                    <span className="ml-2">{formatThaiDateLong(document.document_date)}</span>
                                 </div>
                             </div>
-                            <div className="flex">
-                                <span className="font-bold w-24 shrink-0">เรื่อง</span>
-                                <span className="flex-1 font-semibold">{document.title}</span>
+                            <div>
+                                <span className="font-bold">เรื่อง</span>
+                                <span className="ml-2">{document.title}</span>
                             </div>
-                            <div className="flex">
-                                <span className="font-bold w-24 shrink-0">เรียน</span>
-                                <span className="flex-1">ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท</span>
-                            </div>
+                        </div>
+
+                        {/* Salutation */}
+                        <div className="mt-2.5 text-base">
+                            เรียน<span className="ml-2">ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท</span>
                         </div>
 
                         {/* Body Content */}
-                        <div className="text-base space-y-4 text-justify min-h-[160px]">
-                            {document.summary_for_director && (
-                                <div>
-                                    <p className="font-bold text-slate-900 mb-1">
-                                        สรุปสาระสำคัญสำหรับนำเรียน ผอ. (AI Summary):
-                                    </p>
-                                    <p className="indent-8 whitespace-pre-line text-slate-800 leading-relaxed">
-                                        {document.summary_for_director}
-                                    </p>
-                                </div>
-                            )}
-
-                            {document.description && (
-                                <div>
-                                    <p className="font-bold text-slate-900 mb-1">รายละเอียดเพิ่มเติม:</p>
-                                    <p className="indent-8 whitespace-pre-line text-slate-800 leading-relaxed">
-                                        {document.description}
-                                    </p>
-                                </div>
-                            )}
+                        <div className="text-base space-y-2 text-left min-h-[100px]">
+                            {formatMemoParagraphs(document.summary_for_director, document.description).map((para, idx) => (
+                                <p key={`memo-para-${idx}`} className="indent-[25mm] mt-1.5 leading-snug">
+                                    {para}
+                                </p>
+                            ))}
                         </div>
 
-                        {/* Submitter Signature Block */}
-                        <div className="mt-8 flex justify-end">
-                            <div className="text-center w-72 space-y-1 text-sm">
-                                <p className="mb-6">(ลงชื่อ).................................................................</p>
-                                <p className="font-semibold">( {senderName} )</p>
-                                <p className="text-slate-700">ตำแหน่ง {senderPosition}</p>
-                                <p className="text-slate-600">{formatThaiDateLong(submitDate)}</p>
+                        {/* Submitter Signature Block (starts at 50% center) */}
+                        <div className="mt-8 grid grid-cols-2">
+                            <div />
+                            <div className="flex justify-center">
+                                <div className="inline-grid grid-cols-[auto_1fr] items-end gap-x-1.5 text-sm">
+                                    <div className="text-right">{senderPrefix}</div>
+                                    <div className="text-center">.............................................................</div>
+                                    <div />
+                                    <div className="text-center space-y-0.5 mt-1">
+                                        <p>( {senderName} )</p>
+                                        <p>{senderPosition}</p>
+                                        <p className="text-xs text-slate-600">{formatThaiDateLong(submitDate)}</p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
                         {/* Director Decision & Order Block */}
-                        <div className="mt-8 border-2 border-slate-900 rounded-lg p-4 bg-slate-50/50 print:bg-transparent">
-                            <h2 className="font-bold text-base border-b border-dashed border-slate-400 pb-2 mb-3 text-slate-900">
+                        <div className="mt-7 border-t border-slate-800 pt-4 bg-white">
+                            <h2 className="font-bold text-base mb-2.5 text-slate-900">
                                 ความเห็น / คำสั่งการผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท
                             </h2>
 
                             <div className="text-sm space-y-2.5">
                                 <div className="flex items-center gap-4">
                                     <span className="font-bold">ผลการพิจารณา:</span>
-                                    <span className={`inline-flex items-center gap-1 ${isApproved ? 'font-bold text-emerald-800' : 'text-slate-400'}`}>
+                                    <span className={`inline-flex items-center gap-1 ${isApproved ? 'font-bold text-slate-900' : 'text-slate-400'}`}>
                                         [ {isApproved ? '✓' : ' '} ] อนุมัติ / สั่งการ
                                     </span>
-                                    <span className={`inline-flex items-center gap-1 ${isRejected ? 'font-bold text-rose-800' : 'text-slate-400'}`}>
+                                    <span className={`inline-flex items-center gap-1 ${isRejected ? 'font-bold text-slate-900' : 'text-slate-400'}`}>
                                         [ {isRejected ? '✓' : ' '} ] ไม่อนุมัติ / ส่งกลับแก้ไข
                                     </span>
                                 </div>
 
                                 <div>
-                                    <span className="font-bold">ข้อสั่งการผู้อำนวยการ *:</span>
-                                    <div className="mt-1 p-2.5 bg-white border-l-4 border-slate-900 rounded text-slate-800 min-h-[50px] whitespace-pre-line text-sm print:bg-transparent">
-                                        {comment || '................................................................................................................................................................'}
-                                    </div>
+                                    <span className="font-bold">คำสั่งการ: </span>
+                                    <span className="whitespace-pre-line text-slate-900">
+                                        {comment?.trim() || '........................................................................................................................'}
+                                    </span>
                                 </div>
 
                                 {/* Director Signature Block */}
-                                <div className="pt-4 flex justify-end">
-                                    <div className="text-center w-72 space-y-1">
-                                        <div className="h-14 flex items-center justify-center">
+                                <div className="pt-4 flex items-center justify-between gap-4">
+                                    <div className="w-36 flex items-center justify-center">
+                                        {isSigned && document.stamp_path && (
                                             <img
-                                                src={storageUrl(signaturePath)}
-                                                alt="ลายเซ็น ผอ."
-                                                className="h-12 max-w-[160px] object-contain"
-                                                onError={(e) => {
-                                                    // fallback to public asset if storage fails
-                                                    (e.target as HTMLImageElement).src = assetUrl('images/official/director_signature.png');
-                                                }}
+                                                src={storageUrl(document.stamp_path)}
+                                                alt="ตราประทับ"
+                                                className="h-16 max-w-[120px] object-contain"
                                             />
+                                        )}
+                                    </div>
+                                    <div className="flex justify-center flex-1">
+                                        <div className="inline-grid grid-cols-[auto_1fr] items-center gap-x-1.5">
+                                            <div className="text-right font-semibold text-sm self-center">
+                                                {directorPrefix}
+                                            </div>
+                                            <div className="text-center">
+                                                {isSigned ? (
+                                                    <div className="flex items-center justify-center mb-3">
+                                                        <img
+                                                            src={storageUrl(signaturePath)}
+                                                            alt="ลายเซ็น ผอ."
+                                                            className="h-7 w-auto max-w-[96px] object-contain mix-blend-multiply"
+                                                            onError={(e) => {
+                                                                (e.target as HTMLImageElement).src = assetUrl('images/official/director_signature.png');
+                                                            }}
+                                                        />
+                                                    </div>
+                                                ) : (
+                                                    <p className="mb-4 pt-4">
+                                                        {!directorPrefix ? '(ลงชื่อ)' : ''}.............................................................
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <div />
+                                            <div className="text-center space-y-0.5">
+                                                <p className="font-bold text-sm">( {directorName} )</p>
+                                                <p className="text-sm font-medium">{directorPosition}</p>
+                                                {document.director_signed_at && (
+                                                    <p className="text-xs text-slate-600">
+                                                        {formatThaiDateLong(document.director_signed_at)}
+                                                    </p>
+                                                )}
+                                            </div>
                                         </div>
-                                        <p className="font-bold text-sm">( สิทธินัย มณีแสง )</p>
-                                        <p className="text-sm font-medium">ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท</p>
-                                        <p className="text-xs text-slate-600">
-                                            {formatThaiDateLong(document.director_signed_at || new Date().toISOString())}
-                                        </p>
                                     </div>
                                 </div>
                             </div>

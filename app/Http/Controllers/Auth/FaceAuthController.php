@@ -172,7 +172,7 @@ class FaceAuthController extends Controller
         }
 
         // Login user
-        $remember = (bool) $request->input('remember', false);
+        $remember = (bool) $request->input('remember', false) || \App\Support\MobileDevice::isAndroidOrApple($request);
         Auth::login($user, $remember);
         $request->session()->regenerate();
 
@@ -269,7 +269,7 @@ class FaceAuthController extends Controller
         }
 
         // Login user
-        $remember = (bool) $request->input('remember', false);
+        $remember = (bool) $request->input('remember', false) || \App\Support\MobileDevice::isAndroidOrApple($request);
         Auth::login($user, $remember);
         $request->session()->regenerate();
 
