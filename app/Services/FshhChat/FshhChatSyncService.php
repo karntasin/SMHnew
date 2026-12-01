@@ -5,6 +5,7 @@ namespace App\Services\FshhChat;
 use App\Models\Department;
 use App\Models\TeamHa;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class FshhChatSyncService
@@ -121,25 +122,85 @@ class FshhChatSyncService
     }
 
     /**
-     * @param  array<string, mixed>  $data
+     * ดึงจำนวนข้อความ/แจ้งเตือนที่ยังไม่ได้อ่านจาก S-Chat (ทั้งแชทส่วนตัวและกลุ่ม)
+     *
+     * @return array{unread_count: int, group_unread_count: int, dm_unread_count: int, supported: bool}
      */
-    public function notifyUser(User $user, array $data): void
+    public function getUnreadCount(User $user): array
     {
-        $lineId = trim((string) $user->line_id);
-        if ($lineId === '' || ! $this->client->isConfigured()) {
-            return;
+        $default = [
+            'unread_count' => 0,
+            'group_unread_count' => 0,
+            'dm_unread_count' => 0,
+            'supported' => false,
+        ];
+
+        if (! $this->client->isConfigured()) {
+            return $default;
         }
 
+        return Cache::remember("fshh_chat_unread:{$user->id}", 10, function () use ($user, $default) {
+            $result = $this->client->call('getUnreadCount', [
+                'lineUserId' => trim((string) $user->line_id),
+                'laravelUserId' => $user->id,
+            ], 5);
+
+            if (($result['success'] ?? false) !== true) {
+                return $default;
+            }
+
+            $groupUnread = (int) ($result['groupUnreadCount'] ?? $result['group_unread_count'] ?? 0);
+            $dmUnread = (int) ($result['dmUnreadCount'] ?? $result['dm_unread_count'] ?? 0);
+            $totalUnread = (int) ($result['unreadCount'] ?? $result['unread_count'] ?? ($groupUnread + $dmUnread));
+
+            return [
+                'unread_count' => max(0, $totalUnread),
+                'group_unread_count' => max(0, $groupUnread),
+                'dm_unread_count' => max(0, $dmUnread),
+                'supported' => true,
+            ];
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function notifyUser(User $user, array $data): array
+    {
+        if (! $this->client->isConfigured()) {
+            return ['success' => false, 'error' => 'ยังไม่ได้ตั้งค่า S-Chat'];
+        }
+
+        $lineId = trim((string) $user->line_id);
         $this->syncUser($user);
 
-        $title = (string) ($data['title'] ?? 'แจ้งเตือนจากระบบ');
-        $message = (string) ($data['message'] ?? '');
+        $title = trim((string) ($data['title'] ?? 'แจ้งเตือนจากระบบ'));
+        $message = trim((string) ($data['message'] ?? ''));
+        $actionUrl = trim((string) ($data['action_url'] ?? $data['url'] ?? ''));
 
-        $result = $this->client->call('notifyUser', [
+        $payload = [
             'lineUserId' => $lineId,
+            'laravelUserId' => $user->id,
             'title' => $title,
             'message' => $message,
-        ]);
+        ];
+
+        if ($actionUrl !== '') {
+            $payload['actionUrl'] = $actionUrl;
+        }
+
+        $fields = $this->normalizeChatFields($data['fields'] ?? []);
+        $color = $this->sanitizeColor((string) ($data['color'] ?? ''));
+        $priority = trim((string) ($data['priority'] ?? ''));
+        if ($fields !== [] || $color !== '' || $priority !== '') {
+            $payload['messageType'] = 'card';
+            $payload['fields'] = $fields;
+            $payload['color'] = $color;
+            $payload['priority'] = $priority;
+        }
+
+        $result = $this->client->call('notifyUser', $payload);
 
         if (($result['success'] ?? false) !== true) {
             Log::info('S-Chat notify skipped', [
@@ -147,6 +208,8 @@ class FshhChatSyncService
                 'error' => $result['error'] ?? 'unknown',
             ]);
         }
+
+        return $result;
     }
 
     /**
@@ -193,7 +256,7 @@ class FshhChatSyncService
 
     public function itDepartment(): ?Department
     {
-        return $this->findDepartmentByAliases(['ศูนย์สารสนเทศ']);
+        return $this->findDepartmentByAliases(['ศูนย์สารสนเทศ', 'สารสนเทศ']);
     }
 
     public function logisticsDepartment(): ?Department

@@ -852,6 +852,8 @@ class MraController extends Controller
             'stats' => $overviewStats,
             'opd' => $data['opd'],
             'ipd' => $data['ipd'],
+            'audits' => $data['audits'],
+            'auditsSummary' => $data['audits_summary'],
             'filters' => $data['filters'],
             'channelLabel' => $channelLabel,
             'targetLabel' => $targetLabel,
@@ -1189,6 +1191,137 @@ class MraController extends Controller
         $opdErrors = $buildTopErrors('opd');
         $ipdErrors = $buildTopErrors('ipd');
 
+        $auditsQuery = MraAudit::query();
+        $applyFilter($auditsQuery);
+        if ($channel !== 'all') {
+            $auditsQuery->where('audit_type', $channel);
+        }
+
+        $allCategories = MraCategory::active()
+            ->with(['criteria' => fn ($q) => $q->active()->orderBy('sort_order')])
+            ->orderBy('audit_type')
+            ->orderBy('sort_order')
+            ->get();
+
+        $rawAudits = (clone $auditsQuery)
+            ->with([
+                'auditor:id,name',
+                'details' => function ($q) {
+                    $q->with('criteria.category');
+                },
+            ])
+            ->orderByDesc('visit_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $audits = $rawAudits->map(function ($audit) use ($allCategories) {
+            $relevantCats = $allCategories->where('audit_type', $audit->audit_type);
+
+            $categoryScores = $relevantCats->map(function ($cat) use ($audit) {
+                $critIds = $cat->criteria->pluck('id');
+                $catDetails = $audit->details->whereIn('mra_criteria_id', $critIds);
+                $evalDetails = $catDetails->whereIn('result', ['pass', 'fail']);
+                $maxScore = (float) $evalDetails->sum('max_score');
+                $obtainedScore = (float) $evalDetails->sum('obtained_score');
+                $passCount = $catDetails->where('result', 'pass')->count();
+                $failCount = $catDetails->where('result', 'fail')->count();
+                $naCount = $catDetails->where('result', 'na')->count();
+                $accuracy = $maxScore > 0 ? round(($obtainedScore / $maxScore) * 100, 1) : null;
+
+                return [
+                    'category_id' => $cat->id,
+                    'code' => $cat->code,
+                    'name' => $cat->name,
+                    'max_score' => $maxScore,
+                    'obtained_score' => $obtainedScore,
+                    'pass_count' => $passCount,
+                    'fail_count' => $failCount,
+                    'na_count' => $naCount,
+                    'accuracy' => $accuracy,
+                ];
+            })->values();
+
+            $failedItems = $audit->details->where('result', 'fail')->map(function ($d) {
+                return [
+                    'criteria_id' => $d->mra_criteria_id,
+                    'code' => $d->criteria?->code ?? $d->item_code ?? '',
+                    'name' => $d->criteria?->name ?? $d->item_description ?? '',
+                    'category_name' => $d->criteria?->category?->name ?? $d->category ?? '',
+                    'max_score' => (float) $d->max_score,
+                    'obtained_score' => (float) $d->obtained_score,
+                    'comment' => $d->auditor_comment,
+                    'hosxp_value' => $d->hosxp_value,
+                    'error_type' => $d->error_type,
+                ];
+            })->values();
+
+            return [
+                'id' => $audit->id,
+                'hn' => $audit->hn,
+                'vn' => $audit->vn,
+                'an' => $audit->an,
+                'patient_name' => PiiMask::patientName($audit->patient_name),
+                'pttype_name' => $audit->pttype_name,
+                'visit_date' => $audit->visit_date ? Carbon::parse($audit->visit_date)->format('Y-m-d') : null,
+                'visit_time' => $audit->visit_time,
+                'doctor_name' => $audit->doctor_name,
+                'department' => $audit->department,
+                'chief_complaint' => $audit->chief_complaint,
+                'pdx' => $audit->pdx,
+                'pdx_icd10' => $audit->pdx_icd10,
+                'audit_type' => $audit->audit_type,
+                'audit_target' => $audit->audit_target,
+                'status' => $audit->status,
+                'total_items' => (int) $audit->total_items,
+                'correct_items' => (int) $audit->correct_items,
+                'total_max_score' => (float) $audit->total_max_score,
+                'total_obtained_score' => (float) $audit->total_obtained_score,
+                'accuracy_percentage' => (float) $audit->accuracy_percentage,
+                'is_passed' => (float) $audit->accuracy_percentage >= 80,
+                'auditor_name' => $audit->auditor?->name ?? 'ไม่ระบุผู้ตรวจ',
+                'audited_at' => $audit->audited_at ? Carbon::parse($audit->audited_at)->format('Y-m-d H:i:s') : null,
+                'summary_notes' => $audit->summary_notes,
+                'category_scores' => $categoryScores,
+                'failed_items' => $failedItems,
+            ];
+        });
+
+        $totalFiles = $audits->count();
+        $passedFiles = $audits->where('is_passed', true)->count();
+        $failedFiles = $totalFiles - $passedFiles;
+        $passRate = $totalFiles > 0 ? round(($passedFiles / $totalFiles) * 100, 1) : 0;
+        $avgAccuracy = $totalFiles > 0 ? round((float) $audits->avg('accuracy_percentage'), 2) : 0;
+        $maxAccuracy = $totalFiles > 0 ? round((float) $audits->max('accuracy_percentage'), 1) : 0;
+        $minAccuracy = $totalFiles > 0 ? round((float) $audits->min('accuracy_percentage'), 1) : 0;
+
+        $opdAudits = $audits->where('audit_type', 'opd');
+        $ipdAudits = $audits->where('audit_type', 'ipd');
+
+        $auditsSummary = [
+            'total_files' => $totalFiles,
+            'passed_files' => $passedFiles,
+            'failed_files' => $failedFiles,
+            'pass_rate' => $passRate,
+            'avg_accuracy' => $avgAccuracy,
+            'max_accuracy' => $maxAccuracy,
+            'min_accuracy' => $minAccuracy,
+            'target' => 80,
+            'total_score_sum' => round((float) $audits->sum('total_obtained_score'), 1),
+            'total_max_score_sum' => round((float) $audits->sum('total_max_score'), 1),
+            'opd' => [
+                'total' => $opdAudits->count(),
+                'passed' => $opdAudits->where('is_passed', true)->count(),
+                'failed' => $opdAudits->where('is_passed', false)->count(),
+                'avg_accuracy' => $opdAudits->count() > 0 ? round((float) $opdAudits->avg('accuracy_percentage'), 1) : 0,
+            ],
+            'ipd' => [
+                'total' => $ipdAudits->count(),
+                'passed' => $ipdAudits->where('is_passed', true)->count(),
+                'failed' => $ipdAudits->where('is_passed', false)->count(),
+                'avg_accuracy' => $ipdAudits->count() > 0 ? round((float) $ipdAudits->avg('accuracy_percentage'), 1) : 0,
+            ],
+        ];
+
         return [
             'stats' => $buildStats(null),
             'opd' => [
@@ -1206,6 +1339,8 @@ class MraController extends Controller
                 ->sortByDesc('fail_count')
                 ->take(10)
                 ->values(),
+            'audits' => $audits->values(),
+            'audits_summary' => $auditsSummary,
             'filters' => [
                 'from_date' => $fromDate,
                 'to_date' => $toDate,

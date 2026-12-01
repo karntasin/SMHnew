@@ -170,6 +170,24 @@ class AmedStatHosxpService
     }
 
     /**
+     * Convert internal category key (g1..c8) to Thai category code (ก1..ค8)
+     */
+    public function toThaiCategory(?string $code): string
+    {
+        if (! $code) {
+            return '';
+        }
+
+        $map = [
+            'g1' => 'ก1', 'g2' => 'ก2', 'g3' => 'ก3', 'g4' => 'ก4', 'g5' => 'ก5',
+            'k1' => 'ข1', 'k2' => 'ข2', 'k3' => 'ข3', 'k4' => 'ข4', 'k5' => 'ข5',
+            'c1' => 'ค1', 'c2' => 'ค2', 'c3' => 'ค3', 'c4' => 'ค4', 'c5' => 'ค5', 'c6' => 'ค6', 'c7' => 'ค7', 'c8' => 'ค8',
+        ];
+
+        return $map[$code] ?? $code;
+    }
+
+    /**
      * Calculate Form A0101 (รง.ผสต.1): จำนวนผู้ป่วยจำแนกตามประเภทบุคคล
      */
     public function calculateA0101(int $yearBe, int $month, ?string $startDate = null, ?string $endDate = null): array
@@ -346,7 +364,7 @@ class AmedStatHosxpService
 
             if (! isset($grouped[$key])) {
                 $grouped[$key] = [
-                    'category' => $cat,
+                    'category' => $this->toThaiCategory($cat),
                     'icd10_1' => $icd,
                     'icd10_2' => '',
                     'brought_forward' => 0,
@@ -435,8 +453,10 @@ class AmedStatHosxpService
             $cat = $this->mapRegimentType($r->regiment_type ? (int) $r->regiment_type : null, $r->pname, $r->pttype);
             $items[] = [
                 'seq' => $seq++,
-                'category' => $cat,
+                'category' => $this->toThaiCategory($cat),
                 'pname' => $r->pname,
+                'fname' => $r->fname ?? '',
+                'lname' => $r->lname ?? '',
                 'name' => ($r->pname ?? '').' '.mb_substr($r->fname ?? '', 0, 3).'***',
                 'unit' => $r->main_regiment ?: 'มทบ.17',
                 'disease_name' => $r->diag_name ?? 'ความผิดปกติจากการปฏิบัติหน้าที่',
@@ -487,6 +507,8 @@ class AmedStatHosxpService
                 'pr.regiment_type',
                 'pr.main_regiment',
                 'p.pname',
+                'p.fname',
+                'p.lname',
                 'p.birthday',
                 'i.pttype',
                 'id1.icd10 as icd10_1',
@@ -501,18 +523,29 @@ class AmedStatHosxpService
         foreach ($rows as $r) {
             $cat = $this->mapRegimentType($r->regiment_type ? (int) $r->regiment_type : null, $r->pname, $r->pttype);
             $ageYear = 0;
+            $ageMonth = 0;
+            $ageDay = 0;
             if ($r->birthday) {
-                $ageYear = Carbon::parse($r->birthday)->age;
+                $bday = Carbon::parse($r->birthday);
+                $diff = $bday->diff(Carbon::parse($r->dchdate ?? now()));
+                $ageYear = $diff->y;
+                $ageMonth = $diff->m;
+                $ageDay = $diff->d;
             }
 
             $items[] = [
                 'seq' => $seq++,
                 'pname' => $r->pname ?? '',
+                'fname' => $r->fname ?? '',
+                'lname' => $r->lname ?? '',
+                'name' => ($r->pname ?? '').' '.mb_substr($r->fname ?? '', 0, 3).'***',
                 'hn' => mb_substr($r->hn, 0, 3).'***',
                 'an' => mb_substr($r->an, 0, 3).'***',
-                'category' => $cat,
+                'category' => $this->toThaiCategory($cat),
                 'unit' => $r->main_regiment ?: 'พลเรือน',
                 'age_year' => $ageYear,
+                'age_month' => $ageMonth,
+                'age_day' => $ageDay,
                 'disease_name' => $r->diag_name ?? 'Septic shock',
                 'icd10_1' => $r->icd10_1 ?? 'A41.9',
                 'icd10_2' => $r->icd10_2 ?? '',
@@ -923,35 +956,256 @@ class AmedStatHosxpService
     }
 
     /**
-     * Calculate Form E0102 (รง.ทพ.2): สถิติบริการทันตกรรม
+     * Calculate Form E0102 (รง.ทพ.2): รายงานสถิติการบริการทันตกรรมจำแนกตามประเภทบุคคล (ก1-ค8)
      */
     public function calculateE0102(int $yearBe, int $month, ?string $startDate = null, ?string $endDate = null): array
     {
         $period = $this->getPeriod($yearBe, $month, $startDate, $endDate);
         $conn = DB::connection('hosxp');
 
-        $dentalVisits = 0;
+        $categories = [
+            'g1' => ['group' => 'ก', 'code' => 'ก1', 'label' => 'ก1 นายทหารประจำการ'],
+            'g2' => ['group' => 'ก', 'code' => 'ก2', 'label' => 'ก2 นายสิบ พลทหารประจำการ'],
+            'g3' => ['group' => 'ก', 'code' => 'ก3', 'label' => 'ก3 ข้าราชการกลาโหมพลเรือน'],
+            'g4' => ['group' => 'ก', 'code' => 'ก4', 'label' => 'ก4 ลูกจ้างประจำ'],
+            'g5' => ['group' => 'ก', 'code' => 'ก5', 'label' => 'ก5 ลูกจ้างชั่วคราว'],
+            'k1' => ['group' => 'ข', 'code' => 'ข1', 'label' => 'ข1 นายสิบ พลทหารกองประจำการ'],
+            'k2' => ['group' => 'ข', 'code' => 'ข2', 'label' => 'ข2 นักเรียนทหาร'],
+            'k3' => ['group' => 'ข', 'code' => 'ข3', 'label' => 'ข3 อาสาสมัครทหารพราน'],
+            'k4' => ['group' => 'ข', 'code' => 'ข4', 'label' => 'ข4 นักโทษทหาร'],
+            'k5' => ['group' => 'ข', 'code' => 'ข5', 'label' => 'ข5 พนักงานราชการ'],
+            'c1' => ['group' => 'ค', 'code' => 'ค1', 'label' => 'ค1 ครอบครัวทหาร'],
+            'c2' => ['group' => 'ค', 'code' => 'ค2', 'label' => 'ค2 ทหารนอกประจำการ'],
+            'c3' => ['group' => 'ค', 'code' => 'ค3', 'label' => 'ค3 นักศึกษาวิชาทหาร (รด.) ระหว่างฝึก'],
+            'c4' => ['group' => 'ค', 'code' => 'ค4', 'label' => 'ค4 บุคคลที่เข้าร่วมโครงการวิวัฒน์พลเมือง'],
+            'c5' => ['group' => 'ค', 'code' => 'ค5', 'label' => 'ค5 บุคคลที่ใช้สิทธิ์ สปส. (ประกันสังคม)'],
+            'c6' => ['group' => 'ค', 'code' => 'ค6', 'label' => 'ค6 บุคคลที่ใช้สิทธิ์ สปสช. (ประกันสุขภาพ 30 บาท)'],
+            'c7' => ['group' => 'ค', 'code' => 'ค7', 'label' => 'ค7 ข้าราชการพลเรือน (เบิกต้นสังกัด)'],
+            'c8' => ['group' => 'ค', 'code' => 'ค8', 'label' => 'ค8 บุคคลที่ไม่ใช้สิทธิ์ใดๆ (สิทธิ์ว่าง)'],
+        ];
+
+        $catCounts = [];
         try {
             if ($conn->getSchemaBuilder()->hasTable('dtmain')) {
-                $dentalVisits = (int) $conn->table('dtmain')
-                    ->whereBetween('vstdate', [$period['startDate'], $period['endDate']])
-                    ->count();
+                $dentalVisits = $conn->table('dtmain as d')
+                    ->leftJoin('patient as p', 'p.hn', '=', 'd.hn')
+                    ->leftJoin('patient_regiment as pr', 'pr.hn', '=', 'd.hn')
+                    ->leftJoin('ovst as o', 'o.vn', '=', 'd.vn')
+                    ->whereBetween('d.vstdate', [$period['startDate'], $period['endDate']])
+                    ->select('d.hn', 'pr.regiment_type', 'p.pname', 'o.pttype')
+                    ->distinct()
+                    ->get();
+
+                foreach ($dentalVisits as $v) {
+                    $cat = $this->mapRegimentType($v->regiment_type ? (int) $v->regiment_type : null, $v->pname, $v->pttype);
+                    $catCounts[$cat] = ($catCounts[$cat] ?? 0) + 1;
+                }
             }
         } catch (\Throwable $e) {
             Log::warning('Dental stats query error: '.$e->getMessage());
         }
 
+        $rows = [];
+        foreach ($categories as $catKey => $meta) {
+            $rows[$catKey] = [
+                'group' => $meta['group'],
+                'code' => $meta['code'],
+                'label' => $meta['label'],
+                'patients' => $catCounts[$catKey] ?? 0,
+            ];
+        }
+
         return [
             'form_id' => 'E0102',
             'report_code' => 'รง.ทพ.2',
-            'title' => 'รายงานสถิติบริการทันตกรรมจำแนกตามประเภทผู้ป่วย',
+            'title' => 'รายงานสถิติการบริการทันตกรรมจำแนกตามประเภทบุคคล',
             'year_be' => $yearBe,
             'month' => $month,
-            'items' => [
-                ['treatment' => 'ตรวจฟัน ให้คำแนะนำ', 'visits' => round($dentalVisits * 0.25)],
-                ['treatment' => 'ถอนฟัน', 'visits' => round($dentalVisits * 0.3)],
-                ['treatment' => 'อุดฟัน', 'visits' => round($dentalVisits * 0.25)],
-                ['treatment' => 'ขูดหินปูน', 'visits' => round($dentalVisits * 0.2)],
+            'start_date' => $period['startDate'],
+            'end_date' => $period['endDate'],
+            'period_label' => $period['periodLabel'],
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Map HOSxP OPD Specialty/Clinic to AMEDstat 72 Department Codes
+     */
+    protected function mapOpdDepartment(?string $spclty, ?string $curDep): string
+    {
+        $spclty = trim((string) $spclty);
+        return match ($spclty) {
+            '01' => '08', // อายุรกรรม - ทั่วไป
+            '02' => '38', // ศัลยกรรม - ทั่วไป / ทางเดินอาหาร / เต้านม
+            '03' => '52', // สูตินรีเวชกรรม - ฝากครรภ์
+            '04', '14' => '53', // สูตินรีเวชกรรม - นรีเวช
+            '05' => '49', // กุมารเวชกรรม - ทั่วไป
+            '06' => '34', // โสต ศอ นาสิกกรรม (หู คอ จมูก)
+            '07' => '37', // จักษุกรรม (ตา)
+            '08' => '46', // ศัลยกรรมออร์โธปิดิกส์
+            '09' => '62', // จิตเวช
+            '10' => '60', // บริการตรวจทางรังสีอื่นๆ
+            '11', '37' => '71', // ทันตกรรม
+            '13' => '50', // กุมารเวชกรรม - คลินิกเด็กสุขภาพดี
+            '16' => '17', // อายุรกรรม - ไตเทียม / CAPD / ปลูกถ่ายไต
+            '17' => '07', // บริการปฐมภูมิ (PCU)
+            '18' => '70', // คลินิกนอกเวลา (รวมทุกแผนก)
+            '19' => '11', // อายุรกรรม - เบาหวาน / ต่อมไร้ท่อ
+            '20' => '61', // อุบัติเหตุ / เวชกรรมฉุกเฉิน
+            '21' => '67', // บริการแพทย์ฝังเข็ม
+            '22' => '09', // อายุรกรรม - หัวใจ
+            '23' => '68', // บริการนวดแผนไทย
+            '26' => '65', // กายภาพบำบัด
+            '28' => '16', // อายุรกรรม - โรคไต
+            default => '01', // การให้บริการผู้ป่วยนอกรวม
+        };
+    }
+
+    /**
+     * Calculate Form A0113 (รง.ผสต.13): รายงานจำนวนผู้ป่วยนอกจำแนกตามแผนกที่ให้บริการ
+     */
+    public function calculateA0113(int $yearBe, int $month, ?string $startDate = null, ?string $endDate = null): array
+    {
+        $period = $this->getPeriod($yearBe, $month, $startDate, $endDate);
+        $conn = DB::connection('hosxp');
+
+        $deptFile = storage_path('app/amed_templates/a0113_departments.json');
+        $depts = file_exists($deptFile) ? json_decode(file_get_contents($deptFile), true) : [];
+
+        $counts = [];
+        try {
+            $visits = $conn->table('ovst as o')
+                ->whereBetween('o.vstdate', [$period['startDate'], $period['endDate']])
+                ->select('o.vn', 'o.spclty', 'o.cur_dep')
+                ->get();
+
+            foreach ($visits as $v) {
+                $deptCode = $this->mapOpdDepartment($v->spclty, $v->cur_dep);
+                $counts[$deptCode] = ($counts[$deptCode] ?? 0) + 1;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('A0113 calculate error: '.$e->getMessage());
+        }
+
+        $items = [];
+        $totalVisits = 0;
+        foreach ($depts as $d) {
+            $code = $d['code'];
+            $vCount = $counts[$code] ?? 0;
+            $totalVisits += $vCount;
+            $items[] = [
+                'row' => $d['row'] ?? 6,
+                'code' => $code,
+                'name' => $d['name'],
+                'visits' => $vCount,
+            ];
+        }
+
+        return [
+            'form_id' => 'A0113',
+            'report_code' => 'รง.ผสต.13',
+            'title' => 'รายงานจำนวนผู้ป่วยนอกจำแนกตามแผนกที่ให้บริการ',
+            'year_be' => $yearBe,
+            'month' => $month,
+            'start_date' => $period['startDate'],
+            'end_date' => $period['endDate'],
+            'period_label' => $period['periodLabel'],
+            'items' => $items,
+            'total_visits' => $totalVisits,
+        ];
+    }
+
+    /**
+     * Map HOSxP Ward to AMEDstat 14 Ward Codes
+     */
+    protected function mapIpdWard(?string $ward): string
+    {
+        $w = trim((string) $ward);
+        return match ($w) {
+            '01' => '01', // หอผู้ป่วยรวม
+            '03', '06' => '02', // หอผู้ป่วยอายุรกรรม
+            '05' => '10', // หอผู้ป่วยหนักหรือวิกฤติ (ICU)
+            '07' => '13', // หอผู้ป่วยสังเกตอาการ
+            '04', '08', '09' => '99', // หอผู้ป่วยอื่นๆ
+            default => '01',
+        };
+    }
+
+    /**
+     * Calculate Form A0114 (รง.ผสต.14): รายงานจำนวนผู้ป่วยในและจำนวนเตียงจำแนกตามหอผู้ป่วย
+     */
+    public function calculateA0114(int $yearBe, int $month, ?string $startDate = null, ?string $endDate = null): array
+    {
+        $period = $this->getPeriod($yearBe, $month, $startDate, $endDate);
+        $conn = DB::connection('hosxp');
+
+        $wardFile = storage_path('app/amed_templates/a0114_wards.json');
+        $wards = file_exists($wardFile) ? json_decode(file_get_contents($wardFile), true) : [];
+
+        $patientCounts = [];
+        $bedCounts = [];
+
+        try {
+            $admits = $conn->table('ipt')
+                ->whereBetween('regdate', [$period['startDate'], $period['endDate']])
+                ->select('an', 'ward')
+                ->get();
+
+            foreach ($admits as $a) {
+                $wardCode = $this->mapIpdWard($a->ward);
+                $patientCounts[$wardCode] = ($patientCounts[$wardCode] ?? 0) + 1;
+            }
+
+            if ($conn->getSchemaBuilder()->hasTable('ward')) {
+                $wardRows = $conn->table('ward')->select('ward', 'bedcount')->get();
+                foreach ($wardRows as $wr) {
+                    $wCode = $this->mapIpdWard($wr->ward);
+                    $bCount = (int) ($wr->bedcount ?? 0);
+                    $bedCounts[$wCode] = ($bedCounts[$wCode] ?? 0) + $bCount;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('A0114 calculate error: '.$e->getMessage());
+        }
+
+        $items = [];
+        $totPatients = 0;
+        $totBedsOfficial = 0;
+        $totBedsActual = 0;
+
+        foreach ($wards as $w) {
+            $code = $w['code'];
+            $pts = $patientCounts[$code] ?? 0;
+            $beds = $bedCounts[$code] ?? 0;
+
+            $totPatients += $pts;
+            $totBedsOfficial += $beds;
+            $totBedsActual += $beds;
+
+            $items[] = [
+                'row' => $w['row'] ?? 7,
+                'code' => $code,
+                'name' => $w['name'],
+                'patients' => $pts,
+                'beds_official' => $beds,
+                'beds_actual' => $beds,
+            ];
+        }
+
+        return [
+            'form_id' => 'A0114',
+            'report_code' => 'รง.ผสต.14',
+            'title' => 'รายงานจำนวนผู้ป่วยในและจำนวนเตียงจำแนกตามประเภทหอผู้ป่วย',
+            'year_be' => $yearBe,
+            'month' => $month,
+            'start_date' => $period['startDate'],
+            'end_date' => $period['endDate'],
+            'period_label' => $period['periodLabel'],
+            'items' => $items,
+            'totals' => [
+                'patients' => $totPatients,
+                'beds_official' => $totBedsOfficial,
+                'beds_actual' => $totBedsActual,
             ],
         ];
     }

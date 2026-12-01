@@ -1,14 +1,15 @@
 import React, { useState, useRef } from 'react';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { Mic, MicOff, CheckCheck, Loader2, Sparkles, Undo2, Space, Square } from 'lucide-react';
+import { Mic, MicOff, CheckCheck, Loader2, Sparkles, Undo2, Space, Square, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useVoiceDictation, SpeechAction, dropLastSentence } from './useVoiceDictation';
 import { findSuspectWords } from './thaiSpellcheck';
 import { SpellcheckModal } from './SpellcheckModal';
+import PermissionGuideDialog from '@/components/biometrics/permission-guide-dialog';
 
-export interface VoiceTextareaProps extends Omit<React.ComponentProps<typeof Textarea>, 'onChange'> {
-    value: string;
+export interface VoiceTextareaProps extends Omit<React.ComponentProps<typeof Textarea>, 'onChange' | 'value'> {
+    value: string | null | undefined;
     onChange: (value: string) => void;
     enableVoice?: boolean;
     enableSpellcheck?: boolean;
@@ -28,29 +29,31 @@ export function VoiceTextarea({
     rows = 3,
     ...props
 }: VoiceTextareaProps) {
+    const safeValue = typeof value === 'string' ? value : value == null ? '' : String(value);
     const historyRef = useRef<string[]>([]);
     const [checkingSpell, setCheckingSpell] = useState(false);
     const [spellModalOpen, setSpellModalOpen] = useState(false);
     const [suspectWords, setSuspectWords] = useState<string[]>([]);
+    const [guideOpen, setGuideOpen] = useState(false);
 
     const handleSpeechAction = (action: SpeechAction, spokenText = '') => {
-        const text = spokenText.trim();
+        const text = (spokenText || '').trim();
         if (action === 'undo') {
             const previous = historyRef.current.pop();
             if (previous !== undefined) onChange(previous);
             return;
         }
 
-        historyRef.current.push(value);
+        historyRef.current.push(safeValue);
         if (historyRef.current.length > 20) historyRef.current.shift();
 
         if (action === 'sentence') {
-            onChange(dropLastSentence(value));
+            onChange(dropLastSentence(safeValue));
         } else if (action === 'space') {
-            onChange(`${value} `);
+            onChange(`${safeValue} `);
         } else if (action === 'append' && text) {
-            const joiner = value && !/[\s\n]$/.test(value) ? ' ' : '';
-            onChange(`${value}${joiner}${text}`);
+            const joiner = safeValue && !/[\s\n]$/.test(safeValue) ? ' ' : '';
+            onChange(`${safeValue}${joiner}${text}`);
         }
     };
 
@@ -61,10 +64,10 @@ export function VoiceTextarea({
     const isListening = voice.listening;
 
     const handleCheckSpell = async () => {
-        if (!value.trim()) return;
+        if (!safeValue.trim()) return;
         setCheckingSpell(true);
         try {
-            const suspects = await findSuspectWords(value);
+            const suspects = await findSuspectWords(safeValue);
             setSuspectWords(suspects);
             setSpellModalOpen(true);
         } catch {
@@ -80,7 +83,7 @@ export function VoiceTextarea({
                 <Textarea
                     {...props}
                     rows={rows}
-                    value={value}
+                    value={safeValue}
                     disabled={disabled}
                     onChange={(e) => onChange(e.target.value)}
                     placeholder={
@@ -159,7 +162,7 @@ export function VoiceTextarea({
                         </Button>
                     )}
 
-                    {enableSpellcheck && value.trim().length > 0 && (
+                    {enableSpellcheck && safeValue.trim().length > 0 && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -179,7 +182,19 @@ export function VoiceTextarea({
                 </div>
 
                 {voice.error && (
-                    <span className="text-xs text-rose-500 font-medium">{voice.error}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-rose-500 font-medium">
+                        <span>{voice.error}</span>
+                        {voice.permissionDenied && (
+                            <button
+                                type="button"
+                                onClick={() => setGuideOpen(true)}
+                                className="inline-flex items-center gap-1 underline font-semibold text-amber-700 hover:text-amber-900"
+                            >
+                                <ShieldAlert className="h-3 w-3" />
+                                วิธีเปิดสิทธิ์ไมค์
+                            </button>
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -187,6 +202,17 @@ export function VoiceTextarea({
                 open={spellModalOpen}
                 onOpenChange={setSpellModalOpen}
                 suspects={suspectWords}
+            />
+
+            <PermissionGuideDialog
+                open={guideOpen}
+                onOpenChange={setGuideOpen}
+                type="microphone"
+                description="เปิดสิทธิ์ไมโครโฟนบน Android หรือ Apple (iPhone/iPad) เพื่อใช้พิมพ์ข้อความทางการแพทย์ด้วยเสียง"
+                onRetry={async () => {
+                    const ok = await voice.requestMicrophonePermission();
+                    if (ok) void voice.start();
+                }}
             />
         </div>
     );

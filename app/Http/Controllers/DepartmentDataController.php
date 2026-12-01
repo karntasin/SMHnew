@@ -2,19 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\DepartmentDataExcelService;
 use App\Services\DepartmentDataService;
 use App\Services\ThaiPdfService;
+use App\Support\HospitalLogo;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DepartmentDataController extends Controller
 {
     public function __construct(
         private readonly DepartmentDataService $service,
         private readonly ThaiPdfService $pdf,
+        private readonly DepartmentDataExcelService $excel,
     ) {}
 
     public function index(Request $request): InertiaResponse
@@ -43,6 +47,15 @@ class DepartmentDataController extends Controller
         return $this->pdfResponse($data, null, $start, $end);
     }
 
+    public function exportExcel(Request $request, string $code): StreamedResponse
+    {
+        $code = $this->normalizeCode($code);
+        [$start, $end] = $this->resolveRange($request);
+        $data = $this->service->dashboard($code, $start, $end);
+
+        return $this->excel->download($data, $start, $end);
+    }
+
     public function exportSectionPdf(Request $request, string $code, string $section): Response
     {
         $code = $this->normalizeCode($code);
@@ -65,8 +78,11 @@ class DepartmentDataController extends Controller
         $dept = $data['department'];
         $sectionLabels = $data['sections'] ?? $this->service->sectionsFor($dept);
 
+        $hospitalLogoUri = HospitalLogo::dataUri();
+
         $html = view('department-data.report-pdf', [
             'hospitalName' => config('department_data.hospital_name'),
+            'hospitalLogoUri' => $hospitalLogoUri,
             'department' => $dept,
             'source' => $data['source'] ?? 'ovst',
             'filters' => $data['filters'],
@@ -79,6 +95,8 @@ class DepartmentDataController extends Controller
             'forms' => $data['forms'] ?? [],
             'items' => $data['items'] ?? [],
             'groups' => $data['groups'] ?? [],
+            'serviceFees' => $data['service_fees'] ?? [],
+            'paymentStatus' => $data['payment_status'] ?? [],
             'requestDepartments' => $data['departments'] ?? [],
             'regiments' => $data['regiments'] ?? [],
             'personnel' => $data['personnel'] ?? [],
@@ -114,7 +132,7 @@ class DepartmentDataController extends Controller
         $suffix = $section ? '-'.$section : '-ทั้งหมด';
         $filename = 'รายงานแผนก-'.$dept['code'].$suffix.'.pdf';
 
-        return response($this->pdf->render($html, 'portrait'), 200, [
+        return response($this->pdf->render($html, 'portrait', true), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$filename.'"',
         ]);

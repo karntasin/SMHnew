@@ -23,6 +23,8 @@ class AgentController extends Controller
     {
         $serverUrl = $this->resolveServerUrl($request);
         $scriptPath = resource_path('scripts/smh-agent.ps1');
+        $agentToken = (string) config('services.im_agent.report_token', '');
+        $tokenArg = $agentToken !== '' ? ' -Token "'.addslashes($agentToken).'"' : '';
 
         if ($request->query('raw') === '1' && file_exists($scriptPath)) {
             $content = file_get_contents($scriptPath);
@@ -131,7 +133,7 @@ try {
     }
 
     Write-Host "[3/4] Configuring hardware scanner, security radar & auto-startup..." -ForegroundColor Yellow
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "\$scriptPath" -Install -ServerUrl "{$serverUrl}"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "\$scriptPath" -Install -ServerUrl "{$serverUrl}"{$tokenArg}
 
     Write-Host "[4/4] Done! Computer hardware, remote support and security radar are now registered." -ForegroundColor Green
 } catch {
@@ -560,6 +562,19 @@ MSH;
      */
     public function report(Request $request): JsonResponse
     {
+        $expectedToken = (string) config('services.im_agent.report_token', '');
+        $requireToken = (bool) config('services.im_agent.require_token', false);
+        $providedToken = (string) ($request->header('X-Agent-Token', '') ?: $request->bearerToken() ?: '');
+
+        if ($expectedToken !== '') {
+            if ($providedToken !== '' && ! hash_equals($expectedToken, $providedToken)) {
+                return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+            }
+            if ($requireToken && $providedToken === '') {
+                return response()->json(['success' => false, 'message' => 'Missing X-Agent-Token'], 401);
+            }
+        }
+
         $data = $request->all();
 
         $macRaw = $data['mac_address'] ?? null;

@@ -16,7 +16,8 @@ import {
   Sparkles,
   Pill,
   MonitorCog,
-  Award
+  Award,
+  Stethoscope
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
@@ -96,6 +97,22 @@ export default function QualityHub() {
       ]
     },
     {
+      title: 'MRA 2 (เวชระเบียน 2563 + QR Code)',
+      description: 'ตรวจประเมินคุณภาพเวชระเบียน 2563 แยก OPD 7 หมวด / IPD 12 หมวด พร้อมระบบ QR Code สติกเกอร์ติดแฟ้ม',
+      icon: ClipboardCheck,
+      color: 'text-emerald-600',
+      bg: 'bg-emerald-100',
+      gradient: 'from-emerald-500 to-teal-600',
+      href: '/mra2',
+      links: [
+        { label: 'ภาพรวม MRA 2', href: '/mra2/dashboard' },
+        { label: 'คิวตรวจ HOSxP', href: '/mra2/queue' },
+        { label: 'ตรวจประเมินใหม่', href: '/mra2/create' },
+        { label: 'รายการตรวจ', href: '/mra2' },
+        { label: 'รายงาน MRA 2', href: '/mra2/reports' },
+      ]
+    },
+    {
       title: t('Infection Control (IC)'),
       description: t('Monitor hospital infections and report incidents'),
       icon: ShieldAlert,
@@ -138,6 +155,21 @@ export default function QualityHub() {
         { label: 'บริหารความเสี่ยง IT', href: '/im/risk' },
         { label: 'Service Desk & Incident', href: '/im/service-desk' },
         { label: 'คู่มือการใช้งาน', href: '/im/manual' },
+      ]
+    },
+    {
+      title: 'เครื่องมือทางการแพทย์',
+      description: 'ระบบบันทึกการบำรุงรักษา ตรวจสอบตามวงรอบ เช็คลิสต์ สแกน QR Code ถ่ายภาพหลังตรวจ และแจ้งเตือนเปลี่ยนถ่าน/ยางรอง',
+      icon: Stethoscope,
+      color: 'text-cyan-600',
+      bg: 'bg-cyan-100',
+      gradient: 'from-cyan-600 to-blue-600',
+      href: '/quality/medical-equipment',
+      links: [
+        { label: 'Dashboard ภาพรวม', href: '/quality/medical-equipment' },
+        { label: 'ทะเบียนเครื่องมือแพทย์', href: '/quality/medical-equipment/registry' },
+        { label: 'พิมพ์ป้าย QR Code', href: '/quality/medical-equipment/print-qr' },
+        { label: 'ตั้งค่าระบบและเช็คลิสต์', href: '/quality/medical-equipment/settings' },
       ]
     },
     {

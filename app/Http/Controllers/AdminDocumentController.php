@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\SimpleType\Jc;
@@ -31,29 +32,43 @@ class AdminDocumentController extends Controller
         $mimeType = $file->getMimeType();
         $base64Data = base64_encode(file_get_contents($file->path()));
 
-        $response = Http::post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
-            'contents' => [
-                [
-                    'parts' => [
-                        ['text' => 'คุณเป็นผู้ช่วยงานธุรการของโรงพยาบาล หน้าที่ของคุณคือการสรุปเอกสารฉบับนี้ เพื่อนำไปกรอกในช่อง "สรุปเนื้อหาสำหรับผู้อำนวยการ" กรุณาสรุปให้กระชับ ได้ใจความ ครอบคลุม: เรื่องอะไร, ใครส่งถึงใคร, และต้องการให้ทำอะไร (Action Required) โดยสรุปไม่เกิน 3-5 บรรทัด'],
+        try {
+            $response = Http::timeout(35)
+                ->withHeaders(['x-goog-api-key' => $apiKey])
+                ->post('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', [
+                    'contents' => [
                         [
-                            'inline_data' => [
-                                'mime_type' => $mimeType,
-                                'data' => $base64Data
+                            'parts' => [
+                                ['text' => 'คุณเป็นผู้ช่วยงานธุรการของโรงพยาบาล หน้าที่ของคุณคือการสรุปเอกสารฉบับนี้ เพื่อนำไปกรอกในช่อง "สรุปเนื้อหาสำหรับผู้อำนวยการ" กรุณาสรุปให้กระชับ ได้ใจความ ครอบคลุม: เรื่องอะไร, ใครส่งถึงใคร, และต้องการให้ทำอะไร (Action Required) โดยสรุปไม่เกิน 3-5 บรรทัด'],
+                                [
+                                    'inline_data' => [
+                                        'mime_type' => $mimeType,
+                                        'data' => $base64Data
+                                    ]
+                                ]
                             ]
                         ]
                     ]
-                ]
-            ]
-        ]);
+                ]);
 
-        if ($response->successful()) {
-            $summary = $response->json('candidates.0.content.parts.0.text');
-            return response()->json(['summary' => trim($summary ?? '')]);
+            if ($response->successful()) {
+                $summary = $response->json('candidates.0.content.parts.0.text');
+                return response()->json(['summary' => trim($summary ?? '')]);
+            }
+
+            Log::warning('AdminDocumentController Gemini summarize failed', [
+                'status' => $response->status(),
+                'user_id' => $request->user()?->id,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('AdminDocumentController Gemini summarize exception: ' . $e->getMessage(), [
+                'user_id' => $request->user()?->id,
+            ]);
         }
 
-        file_put_contents(storage_path('logs/gemini_error.txt'), $response->body());
-        return response()->json(['error' => 'ไม่สามารถสรุปเนื้อหาได้จาก AI: ' . $response->body()], 500);
+        return response()->json([
+            'error' => 'ไม่สามารถประมวลผลสรุปเอกสารด้วย AI ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
+        ], 502);
     }
 
     public function exportDocx(Request $request)

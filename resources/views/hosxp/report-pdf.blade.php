@@ -27,12 +27,11 @@
     </style>
 </head>
 <body>
-    <h1>{{ $title }}</h1>
-    <div class="meta">
-        ช่วงวันที่: {{ $startDate }} ถึง {{ $endDate }} |
-        ออกรายงาน: {{ $generatedAt }} |
-        จำนวน: {{ number_format($total) }} รายการ
-    </div>
+    @include('partials.pdf-hospital-header', [
+        'title' => $title,
+        'accentColor' => '#0f766e',
+        'subtitle' => 'ช่วงวันที่: '.e($startDate).' ถึง '.e($endDate).' | ออกรายงาน: '.e($generatedAt).' | จำนวน: '.number_format($total).' รายการ',
+    ])
 
     <table>
         <thead>

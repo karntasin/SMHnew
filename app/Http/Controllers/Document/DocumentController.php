@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Notification;
 use App\Notifications\DocumentNotification;
 use App\Services\FshhChat\AdminHubChatNotifier;
+use App\Services\ThaiPdfService;
 
 class DocumentController extends Controller
 {
@@ -285,15 +286,25 @@ class DocumentController extends Controller
         ]);
     }
 
+    private function directorAccessFlags(User $user): array
+    {
+        $isDirector = $user->hasAnyRole(['boss', 'Boss'])
+            || str_contains($user->position ?? '', 'ผู้อำนวยการ')
+            || str_contains($user->position ?? '', 'ผอ.');
+        $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
+
+        return [$isDirector, $isAdmin];
+    }
+
     public function directorInbox(Request $request)
     {
         $user = Auth::user();
+        [$isDirector, $isAdmin] = $this->directorAccessFlags($user);
 
-        if (!$user->hasAnyRole(['boss', 'Boss', 'admin', 'Admin', 'superUser'])) {
-            abort(403, 'เฉพาะผู้อำนวยการ (บทบาท boss) และผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
+        if (!$isDirector && !$isAdmin) {
+            abort(403, 'เฉพาะตำแหน่งผู้อำนวยการและผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
         }
 
-        $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
         $pendingQuery = DocumentAction::where('action_type', 'submit_boss')
             ->where('status', 'pending');
 
@@ -303,10 +314,10 @@ class DocumentController extends Controller
 
         $pendingActionIds = $pendingQuery->pluck('document_id');
 
-        $documents = Document::with(['creator', 'department', 'actions' => function ($q) use ($user) {
+        $documents = Document::with(['creator', 'department', 'actions' => function ($q) use ($user, $isAdmin) {
             $q->where('action_type', 'submit_boss')
-                ->where('receiver_user_id', $user->id)
                 ->where('status', 'pending')
+                ->when(!$isAdmin, fn ($query) => $query->where('receiver_user_id', $user->id))
                 ->with('sender');
         }])
             ->whereIn('id', $pendingActionIds)
@@ -325,7 +336,7 @@ class DocumentController extends Controller
             'documents' => $documents,
             'stats' => $stats,
             'userSignatures' => [
-                'signature_path' => $user->signature_path,
+                'signature_path' => $user->signature_path ?: 'users/signatures/director_signature.png',
                 'stamp_path' => $user->stamp_path,
             ],
         ]);
@@ -334,12 +345,12 @@ class DocumentController extends Controller
     public function directorShow(Document $document)
     {
         $user = Auth::user();
+        [$isDirector, $isAdmin] = $this->directorAccessFlags($user);
 
-        if (!$user->hasAnyRole(['boss', 'Boss', 'admin', 'Admin', 'superUser'])) {
-            abort(403, 'เฉพาะผู้อำนวยการ (บทบาท boss) และผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
+        if (!$isDirector && !$isAdmin) {
+            abort(403, 'เฉพาะตำแหน่งผู้อำนวยการและผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงกล่องงาน ผอ. ได้');
         }
 
-        $isAdmin = $user->hasAnyRole(['admin', 'Admin', 'superUser']);
         $pendingQuery = DocumentAction::where('document_id', $document->id)
             ->where('action_type', 'submit_boss')
             ->where('status', 'pending');
@@ -369,7 +380,7 @@ class DocumentController extends Controller
             'pendingAction' => $pendingAction,
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'userSignatures' => [
-                'signature_path' => $user->signature_path,
+                'signature_path' => $user->signature_path ?: 'users/signatures/director_signature.png',
                 'stamp_path' => $user->stamp_path,
             ],
         ]);
@@ -440,14 +451,46 @@ class DocumentController extends Controller
             'file' => 'required|file|mimes:pdf,jpeg,png,jpg,doc,docx|max:15360',
         ]);
 
-        $apiKey = config('services.gemini.api_key');
-        if (empty($apiKey)) {
-            return response()->json(['error' => 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ (.env)'], 400);
-        }
-
         $file = $request->file('file');
         $ext = strtolower($file->getClientOriginalExtension());
         $mimeType = $file->getMimeType();
+
+        // 1. ตรวจสอบและประมวลผลผ่าน OpenThai 2.1 Hybrid OCR Microservice (บน Linux Server 192.168.1.191) ก่อน
+        $ocrConfig = config('services.openthai_ocr');
+        if (!empty($ocrConfig['enabled'])) {
+            $ocrUrl = rtrim($ocrConfig['url'] ?? 'http://192.168.1.191:8001', '/');
+            $timeout = (int) ($ocrConfig['timeout'] ?? 45);
+
+            try {
+                $ocrResponse = \Illuminate\Support\Facades\Http::timeout($timeout)
+                    ->attach('file', file_get_contents($file->path()), $file->getClientOriginalName())
+                    ->post("{$ocrUrl}/api/v1/summarize");
+
+                if ($ocrResponse->successful()) {
+                    $resData = $ocrResponse->json();
+                    if (!empty($resData['success'])) {
+                        return response()->json([
+                            'success' => true,
+                            'summary' => $resData['summary'] ?? '',
+                            'data' => $resData['data'] ?? [],
+                            'model_used' => $resData['engine'] ?? 'OpenThai 2.1 Hybrid OCR (Linux 192.168.1.191)',
+                            'is_local_ocr' => true,
+                            'markdown_preview' => $resData['markdown_preview'] ?? null,
+                        ]);
+                    }
+                } else {
+                    \Log::warning("OpenThai OCR Service at {$ocrUrl} returned {$ocrResponse->status()}: {$ocrResponse->body()}");
+                }
+            } catch (\Throwable $e) {
+                \Log::info("OpenThai OCR Service offline or unreachable ({$ocrUrl}), falling back to Gemini Cloud: " . $e->getMessage());
+            }
+        }
+
+        // 2. Fallback: หาก Local OCR ปิดอยู่หรือไม่พร้อมใช้งาน ให้ใช้ Gemini Cloud API
+        $apiKey = config('services.gemini.api_key');
+        if (empty($apiKey)) {
+            return response()->json(['error' => 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ (.env) และ OpenThai OCR Service ไม่พร้อมใช้งาน'], 400);
+        }
 
         $departments = Department::orderBy('name')->get(['id', 'name']);
         $deptListStr = $departments->map(fn($d) => "ID {$d->id}: {$d->name}")->implode(', ');
@@ -507,21 +550,22 @@ EOT;
 
         // รายชื่อโมเดลสำรองเพื่อป้องกันปัญหา 503 Service Unavailable / High Demand
         $candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview'];
-        $lastError = 'ไม่สามารถประมวลผลได้';
 
         foreach ($candidateModels as $model) {
             try {
-                $response = \Illuminate\Support\Facades\Http::timeout(35)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}",
-                    [
-                        'contents' => [
-                            ['parts' => $parts]
-                        ],
-                        'generationConfig' => [
-                            'responseMimeType' => 'application/json',
+                $response = \Illuminate\Support\Facades\Http::timeout(35)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                        [
+                            'contents' => [
+                                ['parts' => $parts]
+                            ],
+                            'generationConfig' => [
+                                'responseMimeType' => 'application/json',
+                            ]
                         ]
-                    ]
-                );
+                    );
 
                 if ($response->successful()) {
                     $rawText = $response->json('candidates.0.content.parts.0.text');
@@ -547,21 +591,22 @@ EOT;
                 }
 
                 $status = $response->status();
-                $lastError = $response->body();
-                \Log::warning("Gemini model {$model} returned status {$status}: {$lastError}");
+                \Log::warning("Gemini model {$model} returned status {$status}", [
+                    'user_id' => $request->user()?->id,
+                ]);
 
                 // หากเป็น 503 (High demand) หรือ 429 (Rate limit) ให้ลองโมเดลถัดไป
                 if (in_array($status, [429, 503, 500])) {
                     continue;
                 }
             } catch (\Throwable $e) {
-                \Log::error("Gemini model {$model} request exception: " . $e->getMessage());
-                $lastError = $e->getMessage();
+                \Log::error("Gemini model {$model} request exception: " . $e->getMessage(), [
+                    'user_id' => $request->user()?->id,
+                ]);
                 continue;
             }
         }
 
-        file_put_contents(storage_path('logs/gemini_error.txt'), $lastError);
         return response()->json([
             'error' => 'ระบบ AI กำลังมีผู้ใช้งานจำนวนมาก กรุณาลองกดวิเคราะห์ใหม่อีกครั้งในอีกสักครู่ (Server Busy)'
         ], 503);
@@ -800,8 +845,15 @@ EOT;
 
     public function approve(Request $request, Document $document, DocumentAction $action)
     {
-        if (Auth::id() !== $action->receiver_user_id) {
-            abort(403);
+        $user = Auth::user();
+        [, $isAdmin] = $this->directorAccessFlags($user);
+
+        if ((int) $action->document_id !== (int) $document->id) {
+            abort(404);
+        }
+
+        if ((int) Auth::id() !== (int) $action->receiver_user_id && !$isAdmin) {
+            abort(403, 'คุณไม่มีสิทธิ์พิจารณาและลงนามหนังสือฉบับนี้');
         }
 
         if ($action->action_type !== 'submit_boss' || $action->status !== 'pending') {
@@ -826,10 +878,12 @@ EOT;
         $assignedDeptIds = $validated['assigned_department_ids'] ?? [];
 
         if ($validated['status'] === 'approved') {
-            if ($request->boolean('use_saved_signature') && $user->signature_path) {
-                $signaturePath = $user->signature_path;
+            if ($request->boolean('use_saved_signature')) {
+                $signaturePath = $user->signature_path ?: 'users/signatures/director_signature.png';
             } elseif ($request->hasFile('signature')) {
                 $signaturePath = $request->file('signature')->store('documents/signatures', 'public');
+            } elseif (!$signaturePath) {
+                $signaturePath = $user->signature_path ?: 'users/signatures/director_signature.png';
             }
 
             if ($request->boolean('use_saved_stamp') && $user->stamp_path) {
@@ -865,9 +919,10 @@ EOT;
                 'director_signed_at' => now(),
             ]);
 
-            // หากเลือกส่งต่อไปยังแผนกที่สั่งการมอบหมายโดยอัตโนมัติ
+            $senderName = "ผู้อำนวยการ ({$user->name})";
+
+            // 1. หากเลือกแผนกมอบหมาย: ส่งต่อไปยังแผนกที่เลือกโดยอัตโนมัติ
             if ($isAutoForward) {
-                $senderName = "ผู้อำนวยการ ({$user->name})";
                 foreach ($assignedDeptIds as $deptId) {
                     DocumentAction::create([
                         'document_id' => $document->id,
@@ -887,6 +942,33 @@ EOT;
                     $department = Department::find($deptId);
                     if ($department) {
                         app(AdminHubChatNotifier::class)->documentToDepartment($document, $department, 'forward', $senderName);
+                    }
+                }
+            } else {
+                // 2. ถ้าไม่ได้เลือกมอบหมายแผนก: ส่งกลับไปหาคนส่ง (ผู้ส่งนำเรียน หรือ ผู้สร้างหนังสือ)
+                $returnUserId = $action->sender_id ?? $document->user_id;
+                $returnUser = User::find($returnUserId);
+
+                if ($returnUser) {
+                    $returnComment = $validated['comment']
+                        ? "คำสั่งการ ผอ. (ส่งกลับผู้ส่ง): {$validated['comment']}"
+                        : 'ผู้อำนวยการลงนามอนุมัติแล้ว ส่งกลับผู้ส่งเพื่อดำเนินการ';
+
+                    DocumentAction::create([
+                        'document_id' => $document->id,
+                        'sender_id' => Auth::id(),
+                        'receiver_user_id' => $returnUserId,
+                        'receiver_department_id' => $returnUser->department_id,
+                        'action_type' => 'forward',
+                        'comment' => $returnComment,
+                        'status' => 'pending',
+                        'is_current' => true,
+                    ]);
+
+                    Notification::send($returnUser, new DocumentNotification($document, 'forward', $senderName, false));
+
+                    if ($returnUser->department) {
+                        app(AdminHubChatNotifier::class)->documentToDepartment($document, $returnUser->department, 'forward', $senderName);
                     }
                 }
             }
@@ -1403,5 +1485,319 @@ EOT;
             $document->update(['status' => 'completed']);
             $this->notifyOriginDepartment($document, 'completed', 'ระบบ');
         }
+    }
+
+    private function canViewDocument(User $user, Document $document): bool
+    {
+        try {
+            $canViewAll = $user->hasAnyRole(['admin', 'Admin', 'superUser', 'boss', 'Boss']);
+        } catch (\Throwable $e) {
+            $canViewAll = false;
+        }
+
+        if ($canViewAll) {
+            return true;
+        }
+
+        return (int) $document->department_id === (int) $user->department_id
+            || (int) $document->user_id === (int) $user->id
+            || $document->actions()->where(function ($q) use ($user) {
+                $q->where('receiver_user_id', $user->id)
+                    ->orWhere('receiver_department_id', $user->department_id)
+                    ->orWhere('sender_id', $user->id);
+            })->exists();
+    }
+
+    private function toImageDataUri(?string $relativePath, ?string $fallbackPublicPath = null): ?string
+    {
+        if ($relativePath) {
+            $fullPath = storage_path('app/public/' . ltrim($relativePath, '/'));
+            if (file_exists($fullPath)) {
+                $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION)) ?: 'png';
+                return 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($fullPath));
+            }
+        }
+
+        if ($fallbackPublicPath && file_exists($fallbackPublicPath)) {
+            $ext = strtolower(pathinfo($fallbackPublicPath, PATHINFO_EXTENSION)) ?: 'png';
+            return 'data:image/' . $ext . ';base64,' . base64_encode(file_get_contents($fallbackPublicPath));
+        }
+
+        return null;
+    }
+
+    /**
+     * Load a signature image, strip white/near-white background to transparent,
+     * and tightly crop empty padding so text sits exactly 1 line below the ink.
+     */
+    private function toSignatureDataUri(?string $relativePath, ?string $fallbackPublicPath = null): ?string
+    {
+        $resolvedPath = null;
+        if ($relativePath) {
+            $candidate = storage_path('app/public/' . ltrim($relativePath, '/'));
+            if (file_exists($candidate)) {
+                $resolvedPath = $candidate;
+            }
+        }
+        if (!$resolvedPath && $fallbackPublicPath && file_exists($fallbackPublicPath)) {
+            $resolvedPath = $fallbackPublicPath;
+        }
+        if (!$resolvedPath) {
+            return null;
+        }
+
+        if (!function_exists('imagecreatefromstring')) {
+            return $this->toImageDataUri($relativePath, $fallbackPublicPath);
+        }
+
+        $raw = @file_get_contents($resolvedPath);
+        if ($raw === false) {
+            return null;
+        }
+        $src = @imagecreatefromstring($raw);
+        if (!$src) {
+            return $this->toImageDataUri($relativePath, $fallbackPublicPath);
+        }
+
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $dst = imagecreatetruecolor($w, $h);
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+        imagefill($dst, 0, 0, $transparent);
+
+        $minX = $w;
+        $minY = $h;
+        $maxX = -1;
+        $maxY = -1;
+
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $rgba = imagecolorat($src, $x, $y);
+                $a = ($rgba >> 24) & 0x7F;
+                $r = ($rgba >> 16) & 0xFF;
+                $g = ($rgba >> 8) & 0xFF;
+                $b = $rgba & 0xFF;
+
+                // Treat already transparent or light gray/white halo pixels as transparent for a thinner, crisper stroke
+                if ($a >= 100 || ($r >= 185 && $g >= 185 && $b >= 185)) {
+                    continue;
+                }
+
+                $col = imagecolorallocatealpha($dst, $r, $g, $b, $a);
+                imagesetpixel($dst, $x, $y, $col);
+
+                if ($x < $minX) $minX = $x;
+                if ($y < $minY) $minY = $y;
+                if ($x > $maxX) $maxX = $x;
+                if ($y > $maxY) $maxY = $y;
+            }
+        }
+
+        imagedestroy($src);
+
+        if ($maxX >= $minX && $maxY >= $minY) {
+            $cropped = imagecrop($dst, [
+                'x' => $minX,
+                'y' => $minY,
+                'width' => $maxX - $minX + 1,
+                'height' => $maxY - $minY + 1,
+            ]);
+            if ($cropped !== false) {
+                imagedestroy($dst);
+                $dst = $cropped;
+                imagesavealpha($dst, true);
+            }
+        }
+
+        ob_start();
+        imagepng($dst);
+        $png = ob_get_clean();
+        imagedestroy($dst);
+
+        return $png ? 'data:image/png;base64,' . base64_encode($png) : $this->toImageDataUri($relativePath, $fallbackPublicPath);
+    }
+
+    public function exportMemoPdf(Request $request, Document $document, ThaiPdfService $pdf)
+    {
+        $user = Auth::user();
+        if ($user && !$this->canViewDocument($user, $document)) {
+            abort(403, 'คุณไม่มีสิทธิ์เข้าถึงหนังสือของแผนกอื่น');
+        }
+
+        $document->load(['creator', 'department', 'actions.sender', 'actions.receiverUser']);
+
+        // ข้อมูลผู้ส่ง / นำเรียน
+        $submitAction = $document->actions
+            ->where('action_type', 'submit_boss')
+            ->first();
+
+        $decisionAction = $document->actions
+            ->whereIn('action_type', ['approve', 'reject'])
+            ->sortByDesc('id')
+            ->first();
+
+        $senderUser = $submitAction?->sender ?? $document->creator;
+        $senderPrefix = trim((string) ($senderUser?->prefix ?? ''));
+        $senderName = trim((string) ($senderUser?->name ?? ($document->sender_name ?: 'เจ้าหน้าที่')));
+        if ($senderPrefix !== '' && str_starts_with($senderName, $senderPrefix)) {
+            $senderName = trim(mb_substr($senderName, mb_strlen($senderPrefix)));
+        }
+        $senderPosition = $senderUser?->position ?? 'เจ้าหน้าที่';
+        $submitDate = $submitAction?->created_at ?? $document->created_at;
+
+        // รูปครุฑ Base64
+        $garudaSrc = $this->toImageDataUri(null, public_path('images/official/garuda.png'));
+
+        // สถานะการพิจารณาของ ผอ.
+        $isApproved = in_array($document->status, ['approved', 'in_progress', 'completed']);
+        $isSigned = $isApproved || $document->status === 'rejected' || !empty($document->director_signed_at);
+
+        // รูปลายเซ็นและตราประทับ ผอ. (แสดงเมื่อมีการลงนามแล้ว)
+        $directorSigSrc = null;
+        $directorStampSrc = null;
+        if ($isSigned) {
+            $sigRelative = $document->director_signature_path ?: 'users/signatures/director_signature.png';
+            $directorSigSrc = $this->toSignatureDataUri($sigRelative, public_path('images/official/director_signature.png'));
+            $directorStampSrc = $this->toImageDataUri($document->stamp_path);
+        }
+
+        // ชื่อ ชั้นยศ/คำนำหน้า และตำแหน่ง ผอ.
+        $directorUser = $submitAction?->receiverUser;
+        if (!$directorUser && $decisionAction?->sender && $this->directorAccessFlags($decisionAction->sender)[0]) {
+            $directorUser = $decisionAction->sender;
+        }
+        if (!$directorUser) {
+            $directorUser = User::where('name', 'like', '%สิทธินัย%')
+                ->orWhere('position', 'like', '%ผู้อำนวยการโรงพยาบาล%')
+                ->first();
+        }
+        $directorPrefix = trim((string) ($directorUser?->prefix ?? ''));
+        $directorName = trim((string) ($directorUser?->name ?: 'สิทธินัย มณีแสง'));
+        if ($directorPrefix !== '' && str_starts_with($directorName, $directorPrefix)) {
+            $directorName = trim(mb_substr($directorName, mb_strlen($directorPrefix)));
+        }
+        $directorPosition = $directorUser?->position ?: 'ผู้อำนวยการโรงพยาบาลค่ายสุรสิงหนาท';
+
+        [$fontRegularUri, $fontBoldUri] = $pdf->fontUris('thsarabunnew');
+
+        $agencyName = 'โรงพยาบาลค่ายสุรสิงหนาท' . ($document->department ? ' (' . $document->department->name . ')' : '');
+
+        $memoParagraphs = $this->formatMemoParagraphs(
+            $document->summary_for_director,
+            $submitAction?->comment,
+            $document->description
+        );
+
+        $html = view('pdf.document-memo', [
+            'document' => $document,
+            'agencyName' => $agencyName,
+            'thaiDate' => $this->toThaiDate($document->document_date ?: now()),
+            'memoParagraphs' => $memoParagraphs,
+            'senderPrefix' => $senderPrefix,
+            'senderName' => $senderName,
+            'senderPosition' => $senderPosition,
+            'submitThaiDate' => $this->toThaiDate($submitDate),
+            'isApproved' => $isApproved,
+            'isSigned' => $isSigned,
+            'directorComment' => $document->director_comment ?: $decisionAction?->comment,
+            'directorPrefix' => $directorPrefix,
+            'directorName' => $directorName,
+            'directorPosition' => $directorPosition,
+            'directorSigSrc' => $directorSigSrc,
+            'directorStampSrc' => $directorStampSrc,
+            'directorSignedDate' => $document->director_signed_at ? $this->toThaiDate($document->director_signed_at) : null,
+            'fontRegularUri' => $fontRegularUri,
+            'fontBoldUri' => $fontBoldUri,
+            'garudaSrc' => $garudaSrc,
+        ])->render();
+
+        $binary = $pdf->render($html, 'portrait', false, 'thsarabunnew');
+        $cleanNumber = $document->document_number ? str_replace(['/', '\\', ' '], '-', $document->document_number) : 'doc-' . $document->id;
+        $filename = 'memo-' . $cleanNumber . '.pdf';
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => $disposition . '; filename="' . $filename . '"',
+        ]);
+    }
+
+    /**
+     * Format memo body into clean paragraphs without duplicating summary/description
+     * and without turning mid-sentence newlines into separate indented paragraphs.
+     *
+     * @return string[]
+     */
+    private function formatMemoParagraphs(?string $summary, ?string $submitComment, ?string $description): array
+    {
+        $raw = trim((string) ($summary ?: $submitComment ?: $description ?: ''));
+        if ($raw === '') {
+            return [];
+        }
+
+        // Normalize line endings and collapse consecutive spaces/tabs
+        $normalized = str_replace(["\r\n", "\r"], "\n", $raw);
+        $blocks = preg_split('/\n\s*\n+/', $normalized) ?: [$normalized];
+        $paragraphs = [];
+
+        foreach ($blocks as $block) {
+            $lines = explode("\n", trim($block));
+            $current = '';
+
+            foreach ($lines as $line) {
+                $clean = trim((string) preg_replace('/[ \t]+/u', ' ', $line));
+                if ($clean === '') {
+                    continue;
+                }
+
+                // Start a new paragraph for numbered or bulleted list items
+                if ($current !== '' && preg_match('/^(?:\d+[.)]|[-•])\s+/u', $clean)) {
+                    $paragraphs[] = $current;
+                    $current = $clean;
+                } else {
+                    $current = $current === '' ? $clean : $current . ' ' . $clean;
+                }
+            }
+
+            if ($current !== '') {
+                $paragraphs[] = $this->insertThaiWordBreaks($current);
+            }
+        }
+
+        return $paragraphs;
+    }
+
+    /**
+     * Insert zero-width break hints before common Thai word boundaries
+     * so Dompdf can wrap long unspaced Thai clauses without leaving orphan lines.
+     */
+    private function insertThaiWordBreaks(string $text): string
+    {
+        $words = [
+            'โรงพยาบาล', 'กำลังพล', 'สนับสนุน', 'ยานพาหนะ', 'เรียบร้อย', 'มอบหมาย',
+            'เนื่องจาก', 'เกี่ยวกับ', 'ปฏิบัติ', 'ซักซ้อม', 'พระราช', 'พระบรม', 'พระเพลิง',
+            'สำหรับ', 'ระหว่าง', 'ตั้งแต่', 'ทั้งนี้', 'ดังนั้น', 'เพื่อให้', 'ได้รับ', 'แจ้งว่า',
+            'ทำการ', 'ขอรับ', 'ขอยืม', 'จำนวน', 'วันที่', 'ในช่วง', 'ถวาย', 'พร้อม',
+            'เดือน', 'หน่วย', 'และ', 'หรือ', 'เพื่อ', 'โดย', 'ตาม', 'จาก', 'ถึง', 'ซึ่ง', 'เนื่อง', 'ด้วย', 'คือ',
+        ];
+
+        $pattern = '/(?<=[ก-๙])(?=' . implode('|', array_map(fn ($w) => preg_quote($w, '/'), $words)) . ')/u';
+
+        return (string) preg_replace($pattern, "\u{200B}", $text);
+    }
+
+    private function toThaiDate($date): string
+    {
+        if (!$date) return '';
+        $c = \Carbon\Carbon::parse($date);
+        $thaiMonths = [
+            1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
+            5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
+            9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม',
+        ];
+        $year = $c->year + 543;
+        return $c->day . ' ' . $thaiMonths[$c->month] . ' ' . $year;
     }
 }

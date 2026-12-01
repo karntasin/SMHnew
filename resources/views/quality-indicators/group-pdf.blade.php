@@ -7,8 +7,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">ศูนย์พัฒนาคุณภาพ · รายงานตัวชี้วัดคุณภาพ</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'ศูนย์พัฒนาคุณภาพ · รายงานตัวชี้วัดคุณภาพ'])
     </div>
     <div class="page-footer">
         {{ $hospitalName }} · {{ $reportTitle }} · พิมพ์เมื่อ {{ $generatedAt }}

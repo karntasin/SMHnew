@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Head } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     Area,
     AreaChart,
@@ -27,6 +27,7 @@ import {
     Radio,
     RefreshCw,
     Shield,
+    ShieldCheck,
     Zap,
 } from 'lucide-react';
 
@@ -100,9 +101,18 @@ interface SyslogStatus {
     recent_log: string[];
 }
 
+interface AuditSummary {
+    has_run: boolean;
+    run_id: number | null;
+    finished_at: string | null;
+    open_critical_high: number;
+    open_total: number;
+}
+
 interface Props {
     initial: DashboardData;
     syslogStatus: SyslogStatus;
+    auditSummary?: AuditSummary;
     ranges: Array<{ value: string; label: string }>;
 }
 
@@ -120,7 +130,7 @@ function formatBytes(n: number): string {
     return `${n} B`;
 }
 
-export default function FirewallDashboard({ initial, syslogStatus: initialSyslog, ranges }: Props) {
+export default function FirewallDashboard({ initial, syslogStatus: initialSyslog, auditSummary, ranges }: Props) {
     const [data, setData] = useState<DashboardData>(initial);
     const [range, setRange] = useState('24h');
     const [loading, setLoading] = useState(false);
@@ -353,6 +363,36 @@ export default function FirewallDashboard({ initial, syslogStatus: initialSyslog
                 <StatCard tone="slate" icon={Shield} label="ตรง Threat Intel" value={String(data.stats.ti_hits ?? 0)} sub="IOC match" />
                 <StatCard tone="slate" icon={Network} label="พอร์ตเสี่ยง" value={String(data.stats.risky_ports ?? 0)} sub="RDP/SMB/DB/Tor…" />
             </div>
+
+            <Panel title="Security Audit &amp; ตัวสร้างกฎความปลอดภัย (Cloudflare Audit)">
+                <div className="flex flex-wrap items-center justify-between gap-4 px-5 pb-5">
+                    <div className="flex items-start gap-3">
+                        <div className="rounded-xl bg-slate-100 p-2.5 text-slate-700">
+                            <ShieldCheck className="h-5 w-5" />
+                        </div>
+                        <div>
+                            <div className="text-sm font-semibold text-slate-900">
+                                {auditSummary?.has_run
+                                    ? `รอบตรวจล่าสุด #${auditSummary.run_id} (${auditSummary.finished_at ?? '—'})`
+                                    : 'ยังไม่เคยรันตรวจสอบความปลอดภัยเว็บแอป + FortiGate'}
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-600">
+                                {auditSummary?.has_run
+                                    ? `จุดเสี่ยงที่ยังเปิดอยู่: ${auditSummary.open_total} รายการ (Critical/High: ${auditSummary.open_critical_high} รายการ)`
+                                    : 'สแกนตรวจสอบการตั้งค่า Laravel/React และเชื่อมโยง Log FortiGate เพื่อสร้างกฎ CLI และแนวทางแก้ไข'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" onClick={() => router.post(route('firewall.security-audit.run'))}>
+                            สแกนระบบตอนนี้
+                        </Button>
+                        <Button size="sm" asChild>
+                            <Link href={route('firewall.security-audit')}>เปิดหน้า Security Audit</Link>
+                        </Button>
+                    </div>
+                </div>
+            </Panel>
 
             <div className="grid gap-4 lg:grid-cols-2">
                 <Panel title="เครื่องที่มีเหตุการณ์บ่อย (ช่วงนี้)">

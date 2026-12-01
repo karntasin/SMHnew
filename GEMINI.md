@@ -88,9 +88,9 @@ resources/views/             # Blade views (non-Inertia)
 
 ## 5. PDPA – ข้อมูลส่วนบุคคล
 
-- **ห้ามส่ง** `hn`, `cid`, `fname+lname เต็ม` ออกนอก Service layer
+- **ห้ามส่ง** `hn`, `cid`, `fname+lname เต็ม` ออกนอก Service layer (ยกเว้นระบบ Doctor IPD `ipd.*` ที่อนุญาตให้แสดงชื่อ-นามสกุลเต็มได้ทั้งระบบ)
 - `App\Support\PiiMask` → ใช้สำหรับ mask ข้อมูลก่อนส่งไป Frontend
-- Middleware `MaskPiiResponse` → mask Inertia/JSON responses อัตโนมัติ
+- Middleware `MaskPiiResponse` → mask Inertia/JSON responses อัตโนมัติ (ยกเว้นชื่อใน `ipd.*` ตาม `config/pii.php` โดยยังคง mask `cid` ไว้)
 - ชื่อจริง: แสดงเต็ม | นามสกุล: แสดงเฉพาะพยัญชนะ 3 ตัวแรก + `***`
 
 ---
@@ -125,3 +125,41 @@ resources/views/             # Blade views (non-Inertia)
 ❌ ใช้ PowerShell (Get-Content / Set-Content / Add-Content) อ่านหรือเขียนไฟล์ที่มีภาษาไทยโดยไม่ระบุ -Encoding UTF8 เด็ดขาด (จะทำให้ภาษาไทยเพี้ยนเป็น 'เธ...' หรือ '???') — ให้ใช้เครื่องมือ replace_file_content / write_to_file ของ IDE เสมอ
 ❌ ลืมรัน npm run build หลังแก้ไฟล์ React/TSX ใน resources/js/ (ระบบอ่าน asset จาก public/build หากไม่ build การแก้ไขจะไม่แสดงผล)
 ```
+
+---
+
+## 9. มาตรฐานแบบฟอร์มและการแสดงผล A4 (Doctor IPD Form & Preview Standards)
+
+ระบบบันทึกเวชระเบียนผู้ป่วยในของแพทย์ (Doctor IPD) ทั้งหมด (เช่น `Admission Note`, `Discharge Summary`, `Admit Summary`) ต้องปฏิบัติตามมาตรฐานเดียวกันอย่างเคร่งครัด:
+
+### 9.1 เลย์เอาต์และ Workspace (Split-Screen Workspace)
+- หน้าจอ Create/Edit ให้ใช้ `h-screen overflow-hidden bg-slate-900`
+- **Top Navbar**: ใช้ธีมสีเข้ม `bg-slate-900 border-b border-slate-800` มีปุ่มการกระทำครบถ้วน: ย้อนกลับ, Breadcrumb, Form Badge, ดึงข้อมูล HOSxP, ตัวอย่างเคส, ล้างฟอร์ม, บันทึก (Save), และพิมพ์ (Print)
+- แบ่ง 2 ฝั่ง: ฝั่งซ้ายสำหรับกรอกฟอร์ม (Form Editor) และฝั่งขวาสำหรับ Live A4 Preview
+- รองรับปุ่มสลับแท็บ Form / Preview บนมือถือและแท็บเล็ต
+
+### 9.2 มาตรฐานแผ่นพิมพ์และพรีวิว (A4 Sheet Dimensions & Styling)
+- ขนาดแผ่น A4 ต้องฟิกซ์มิติ **210mm x 297mm** เสมอ (`width: 210mm; min-height: 297mm; max-height: 297mm; box-sizing: border-box; overflow: hidden;`)
+- ใช้แบบอักษร **Sarabun** (`TH Sarabun New`)
+- ข้อความและกล่องข้อมูลทุกช่องต้องกำหนดงบประมาณความสูง (Millimeter Budget) รวมไม่เกิน 265mm เพื่อเหลือระยะขอบและลายเซ็นแพทย์ไม่ให้ล้นตกหน้า
+- ต้องใส่ `break-words`, `leading-tight` และ `overflow-hidden` หรือ `line-clamp` ป้องกันข้อความยาวดันกล่องด้านล่างหรือล้นทะลุกรอบ
+
+### 9.3 แถบควบคุมมุมมองการดู (Viewer Controls Toolbar)
+- Live Preview ฝั่งขวาต้องมี Toolbar ควบคุมมุมมองเสมอ:
+  1. **พอดีหน้า (Fit Page / เห็นเต็มใบ)**: ย่อสเกล A4 อัตโนมัติให้เห็นเอกสารครบทั้งใบ (ตั้งแต่หัวเอกสารถึงลายเซ็นท้ายใบ) ในพื้นที่หน้าจอที่แสดงผลโดยไม่ต้องเลื่อนสกอร์
+  2. **พอดีกว้าง (Fit Width)**: ขยายแผ่น A4 ให้พอดีความกว้างเพื่ออ่านเนื้อหาและตัวอักษรได้ชัดเจน
+  3. **ซูมเข้า/ออก (+ / -)**: ปรับสเกลอิสระแบบขั้นละ 10%
+  4. **100% Reset**: คืนค่าสเกลปกติของ A4
+- การปรับสเกลต้องใช้ CSS `transform: scale(...)` และ `transform-origin: top center`
+
+### 9.4 หัตถการและข้อมูลเฉพาะ (Procedures & Voice Dictation)
+- ช่องหัตถการผ่าตัด (เช่น Box 23 ใน Admit Summary) **ต้องแสดงเฉพาะชื่อหัตถการ (Name) เท่านั้น ไม่แสดงรหัส (Code)** ทั้งในหน้าฟอร์มและใบพิมพ์
+- ทุกฟอร์มควรมีปุ่มไมโครโฟนสั่งพิมพ์ด้วยเสียง (Voice Dictation) ในช่องข้อความสำคัญ
+
+### 9.5 แฟ้มประวัติผู้ป่วยใน (IPD Chart & Binder Tabs Standard)
+- ในหน้าแฟ้มประวัติ (`/ipd/charts/{identifier}`) **แถบคั่นแฟ้ม (Binder Tabs) ต้องแสดงฟอร์มทั้งหมดของผู้ป่วยคนนี้** (ทั้งที่ผูก `AN` และ `HN`) และแสดงรายการฟอร์มทั้งหมดของระบบ Doctor IPD ผ่าน `IPD_FORMS_REGISTRY` (`resources/js/pages/IPD/config/ipdFormsRegistry.ts`)
+- **ทุกครั้งที่มีการเพิ่มระบบหรือแบบฟอร์มใหม่ใน Doctor IPD**:
+  1. ต้องลงทะเบียนใน `IPD_FORMS_REGISTRY` (กำหนด `binderOrder`, `binderAccentClass`, `binderButtonClass`, `pageCount`)
+  2. ต้อง Query ข้อมูลของผู้ป่วยส่งไปยัง `IpdChartController::show()`
+  3. ต้องเชื่อมต่อตัวแสดงผล A4 ใน `ChartFlipbook.tsx` เพื่อให้ฟอร์มใหม่ปรากฏใน Binder Tabs และหน้าปกแฟ้มของผู้ป่วยทุกคนโดยอัตโนมัติ
+

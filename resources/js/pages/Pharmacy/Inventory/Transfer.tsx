@@ -216,7 +216,16 @@ export default function Transfer({
                 factor_to_base: number;
             }>;
             if (existing.length >= 1) {
-                const sorted = [...existing].sort((a, b) => a.factor_to_base - b.factor_to_base);
+                const sorted = [...existing].sort((a, b) => {
+                    if (a.factor_to_base !== b.factor_to_base) {
+                        return a.factor_to_base - b.factor_to_base;
+                    }
+                    const aIsMaster = (a.name || '').trim().toLowerCase() === (drug.unit || '').trim().toLowerCase();
+                    const bIsMaster = (b.name || '').trim().toLowerCase() === (drug.unit || '').trim().toLowerCase();
+                    if (aIsMaster && !bIsMaster) return -1;
+                    if (!aIsMaster && bIsMaster) return 1;
+                    return 0;
+                });
                 const hasMatched = currentScannedBarcode !== '' && sorted.some((u) => u.barcodes?.includes(currentScannedBarcode));
                 const mapped: ChainLevel[] = sorted.map((unit, index) => {
                     const matchedType = packagingTypes.find((t) => t.name === unit.packaging_type)
@@ -473,7 +482,7 @@ export default function Transfer({
                                     ? 'โหลดยอดคงเหลือไม่สำเร็จ จึงยังยืนยันเบิกไม่ได้'
                                     : exceedsStock
                                         ? `เบิกเกินกว่าของที่มีในคลัง (ต้องการ ${formatQty(stockDeductQty)} ${baseUnitName} คงเหลือ ${formatQty(availableQty ?? 0)} ${baseUnitName})`
-                                        : `📦 เบิก ${qty || 0} ${activeUnitName} = ตัดจ่าย ${formatQty(stockDeductQty)} ${baseUnitName}`}
+                                        : `📦 เบิก ${qty || 0} ${activeUnitName} = ${warehouseSupply() ? 'โอนเข้าจุดจ่าย' : 'โอนเข้าห้องยา'} ${formatQty(stockDeductQty)} ${baseUnitName}`}
                             </div>
                             {(sourceStock?.other_locations.length ?? 0) > 0 && (availableQty === 0 || exceedsStock) && (
                                 <div className="mt-2.5 space-y-1.5">

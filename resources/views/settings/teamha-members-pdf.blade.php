@@ -96,10 +96,11 @@
     </style>
 </head>
 <body>
-    <h1>รายงานรายชื่อทีม HA{{ $singleTeam ? '' : ' (ทั้งหมด)' }}</h1>
-    <div class="meta">
-        {{ $appName }} · สร้างเมื่อ {{ $generatedAt }} · รวม {{ $teams->count() }} ทีม
-    </div>
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานรายชื่อทีม HA'.($singleTeam ? '' : ' (ทั้งหมด)'),
+        'accentColor' => '#1e3a8a',
+        'subtitle' => e($appName).' · สร้างเมื่อ '.e($generatedAt).' · รวม '.$teams->count().' ทีม',
+    ])
 
     @forelse ($teams as $team)
         <div class="team-block">

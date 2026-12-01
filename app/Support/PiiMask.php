@@ -6,9 +6,16 @@ class PiiMask
 {
     private static bool $allowRaw = false;
 
+    private static bool $allowRawNames = false;
+
     public static function allowRawForRequest(bool $allow = true): void
     {
         self::$allowRaw = $allow;
+    }
+
+    public static function allowRawNamesForRequest(bool $allow = true): void
+    {
+        self::$allowRawNames = $allow;
     }
 
     public static function allowsRaw(): bool
@@ -204,8 +211,8 @@ class PiiMask
             return $data;
         }
 
-        // อย่า mask HN / AN / VN
-        if (in_array($key, ['hn', 'an', 'vn', 'an_hn'], true)) {
+        // อย่า mask HN / AN / VN และชื่อผู้ติดต่อ/ความสัมพันธ์ (person_name)
+        if (in_array($key, ['hn', 'an', 'vn', 'an_hn', 'person_name'], true)) {
             return $data;
         }
 
@@ -215,17 +222,19 @@ class PiiMask
             return self::cid($data) ?? $data;
         }
 
-        if (in_array($key, ['patient_name', 'ptname', 'person_name', 'pt_name'], true)
-            || str_ends_with($key, '_patient_name')
-            || str_contains($key, 'patient_name')) {
-            return self::patientName($data) ?? $data;
-        }
+        if (! self::$allowRawNames) {
+            if (in_array($key, ['patient_name', 'ptname', 'pt_name'], true)
+                || str_ends_with($key, '_patient_name')
+                || str_contains($key, 'patient_name')) {
+                return self::patientName($data) ?? $data;
+            }
 
-        if (in_array($key, ['lname', 'last_name', 'surname', 'lastname'], true)
-            || str_ends_with($key, '_lname')
-            || str_ends_with($key, '_last_name')
-            || str_ends_with($key, '_surname')) {
-            return self::surname($data) ?? $data;
+            if (in_array($key, ['lname', 'last_name', 'surname', 'lastname'], true)
+                || str_ends_with($key, '_lname')
+                || str_ends_with($key, '_last_name')
+                || str_ends_with($key, '_surname')) {
+                return self::surname($data) ?? $data;
+            }
         }
 
         // ค่า auto-check / hosxp_value ที่เป็นเลขบัตร 13 หลัก

@@ -75,8 +75,20 @@
     @else
         @foreach ($report['periods'] as $period)
             <div class="block">
-                <p class="title">รายงานมิเตอร์แอร์</p>
-                <p class="meta">{{ $hospitalName }} · ปีงบประมาณ {{ $fiscalYear }} · เดือน {{ $period['label'] ?? $period['curr_label'] }}</p>
+                <table style="width:100%; border-collapse:collapse; margin-bottom:6px;">
+                    <tr>
+                        <td style="width:44px; vertical-align:middle;">
+                            @if (!empty($hospitalLogoUri))
+                                <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:36px; height:36px; object-fit:contain; display:block;">
+                            @endif
+                        </td>
+                        <td style="vertical-align:middle; text-align:center;">
+                            <p class="title">รายงานมิเตอร์แอร์</p>
+                            <p class="meta" style="margin-bottom:0;">{{ $hospitalName }} · ปีงบประมาณ {{ $fiscalYear }} · เดือน {{ $period['label'] ?? $period['curr_label'] }}</p>
+                        </td>
+                        <td style="width:44px;"></td>
+                    </tr>
+                </table>
 
                 <table class="summary">
                     <tr>

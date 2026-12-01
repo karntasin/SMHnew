@@ -926,8 +926,11 @@ class CgdEclaimNhsoPortalService
             ];
         }
 
+        $ceYearVal = $buddhistYear > 2400 ? ($buddhistYear - 543) : $buddhistYear;
+
         foreach ($serviceTypes as $serviceType) {
             $serviceType = strtoupper($serviceType);
+            $personTypeVal = ($serviceType === 'IP' || $serviceType === '2') ? '2' : '1';
             try {
                 $res = $this->request($client, 'POST', $this->statementListUrl(), [
                     'form_params' => [
@@ -935,9 +938,9 @@ class CgdEclaimNhsoPortalService
                         'province_id' => '2700',
                         'hcode' => $hcode,
                         'maininscl' => $maininscl,
-                        'gyear' => (string) $buddhistYear,
+                        'gyear' => (string) $ceYearVal,
                         'gmonth' => sprintf('%02d', $month),
-                        'ddlPerson_type' => $serviceType,
+                        'ddlPerson_type' => $personTypeVal,
                     ],
                     'headers' => [
                         'Referer' => $this->statementUrl(),
@@ -954,22 +957,27 @@ class CgdEclaimNhsoPortalService
                     foreach ($matches as $m) {
                         $itemHcode = $m[1] ?: $hcode;
                         $itemInscl = $m[2] ?: $maininscl;
-                        $itemType = $m[3] ?: $serviceType;
-                        $itemGyear = $m[4] ?: (string) $buddhistYear;
+                        $itemType = ($m[3] === '2' || str_contains($m[7] ?? '', '_IP')) ? '2' : '1';
+                        $itemTypeLabel = ($itemType === '2') ? 'IP' : 'OP';
+                        $itemGyear = $m[4] ?: (string) $ceYearVal;
                         $itemGmonth = $m[5] ?: sprintf('%02d', $month);
-                        $itemRev = $m[6];
-                        $itemDocNo = $m[7];
+                        $itemRev = $m[6] ?? '01';
+                        $itemDocNo = $m[7] ?? '';
 
-                        $ceYearNum = ((int) $itemGyear > 2400) ? ((int) $itemGyear - 543) : (int) $itemGyear;
                         $cleanMonth = sprintf('%02d', (int) $itemGmonth);
                         $cleanRev = sprintf('%02d', (int) $itemRev);
 
                         if ($this->scheme === 'ucs') {
-                            $filename = "{$itemHcode}_{$itemType}UCS{$itemGyear}{$cleanMonth}_{$cleanRev}.xls";
-                            $submissionNo = "{$itemHcode}_{$itemType}UCS{$itemGyear}{$cleanMonth}_{$cleanRev}";
+                            $filename = "{$itemHcode}_{$itemTypeLabel}UCS{$itemGyear}{$cleanMonth}_{$cleanRev}.xls";
+                            $submissionNo = "{$itemHcode}_{$itemTypeLabel}UCS{$itemGyear}{$cleanMonth}_{$cleanRev}";
                         } else {
-                            $filename = "STM_{$itemHcode}_{$itemType}{$ceYearNum}{$cleanMonth}_{$cleanRev}.xls";
-                            $submissionNo = "{$itemHcode}_{$itemType}{$ceYearNum}{$cleanMonth}_{$cleanRev}";
+                            if (filled($itemDocNo)) {
+                                $filename = "STM_{$itemDocNo}.xls";
+                                $submissionNo = $itemDocNo;
+                            } else {
+                                $filename = "STM_{$itemHcode}_{$itemTypeLabel}{$itemGyear}{$cleanMonth}_{$cleanRev}.xls";
+                                $submissionNo = "{$itemHcode}_{$itemTypeLabel}{$itemGyear}{$cleanMonth}_{$cleanRev}";
+                            }
                         }
 
                         $alreadyImported = StmImport::query()
@@ -981,6 +989,7 @@ class CgdEclaimNhsoPortalService
                             'hcode' => $itemHcode,
                             'maininscl' => $itemInscl,
                             'person_type' => $itemType,
+                            'person_type_label' => $itemTypeLabel,
                             'gyear' => $itemGyear,
                             'gmonth' => $itemGmonth,
                             'revision' => $itemRev,
@@ -1028,18 +1037,18 @@ class CgdEclaimNhsoPortalService
 
         $hcode = $item['hcode'] ?? '14689';
         $maininscl = $item['maininscl'] ?? 'OFC';
-        $personType = $item['person_type'] ?? 'OP';
+        $personType = $item['person_type'] ?? '1';
         $gyear = $item['gyear'] ?? '';
         $gmonth = $item['gmonth'] ?? '';
         $revision = $item['revision'] ?? '01';
         $documentno = $item['documentno'] ?? '';
-        $filename = $item['filename'] ?? "STM_{$hcode}_{$personType}{$gyear}{$gmonth}_{$revision}.xls";
+        $filename = $item['filename'] ?? (filled($documentno) ? "STM_{$documentno}.xls" : "STM_{$hcode}_{$personType}{$gyear}{$gmonth}_{$revision}.xls");
 
         $postUrl = $this->statementDownloadUrl();
 
         if ($this->scheme === 'ucs') {
             $personTypeNum = ($item['person_type_num'] ?? null)
-                ?: (($item['person_type'] ?? '') === 'IP' ? '2' : '1');
+                ?: (($item['person_type'] ?? '') === 'IP' || ($item['person_type'] ?? '') === '2' ? '2' : '1');
             $formParams = [
                 'document_no' => $item['documentno'] ?? $item['claim_submission_no'] ?? '',
                 'person_type' => (string) $personTypeNum,
@@ -1050,10 +1059,11 @@ class CgdEclaimNhsoPortalService
                 'datesend_to' => $item['datesend_to'] ?? '',
             ];
         } else {
+            $personTypeNum = (($item['person_type'] ?? '') === '2' || ($item['person_type'] ?? '') === 'IP') ? '2' : '1';
             $formParams = [
                 'hcode' => $hcode,
                 'maininscl' => $maininscl,
-                'person_type' => $personType,
+                'person_type' => $personTypeNum,
                 'gyear' => $gyear,
                 'gmonth' => $gmonth,
                 'revision' => $revision,

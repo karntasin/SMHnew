@@ -149,6 +149,14 @@ class RcmAutoSyncService
         ];
 
         // 1. หมุนวนดึงข้อมูล e-Claim แยกตามสิทธิ
+        $monthsToScan = [
+            ['year' => $ceYear, 'month' => $month],
+        ];
+        $prevDate = \Carbon\Carbon::create($ceYear, $month, 1)->subMonth();
+        if (! ($prevDate->year === $ceYear && $prevDate->month === $month) && ! $year) {
+            $monthsToScan[] = ['year' => $prevDate->year, 'month' => $prevDate->month];
+        }
+
         foreach ($schemes as $schemeKey) {
             $schemeTitle = config("claim_schemes.{$schemeKey}.title", strtoupper($schemeKey));
             $portal = $this->portalService->forScheme($schemeKey);
@@ -187,32 +195,37 @@ class RcmAutoSyncService
                     }
                 }
 
-                // 1.1 สแกนและดาวน์โหลด REP
-                $scan = $portal->scanFiles($ceYear, $month);
-                $newFiles = (int) ($scan['new_files'] ?? 0);
-                $allowed = (int) ($scan['allowed_files'] ?? 0);
-                $schemeStat['rep_scanned'] = $allowed;
-                $results['stats']['total_files_scanned'] += $allowed;
+                foreach ($monthsToScan as $period) {
+                    $pYear = $period['year'];
+                    $pMonth = $period['month'];
 
-                if ($newFiles > 0 || $force) {
-                    $repRes = $portal->downloadAndImport($this->repImporter, "RCM Auto-Sync All ({$schemeTitle})", 0, ! $force);
-                    $repCount = count($repRes['imported'] ?? []);
-                    $schemeStat['rep_imported'] = $repCount;
-                    $results['stats']['rep_imported'] += $repCount;
-                    $results['stats']['total_files_imported'] += $repCount;
-                }
+                    // 1.1 สแกนและดาวน์โหลด REP
+                    $scan = $portal->scanFiles($pYear, $pMonth);
+                    $newFiles = (int) ($scan['new_files'] ?? 0);
+                    $allowed = (int) ($scan['allowed_files'] ?? 0);
+                    $schemeStat['rep_scanned'] += $allowed;
+                    $results['stats']['total_files_scanned'] += $allowed;
 
-                // 1.2 สแกนและดาวน์โหลด STM (ถ้ามี)
-                if (config("claim_schemes.{$schemeKey}.has_stm", true)) {
-                    try {
-                        $stmRes = $portal->downloadAndImportAllStmFiles($this->stmImporter, $ceYear, $month, "RCM Auto-Sync All ({$schemeTitle})");
-                        $stmCount = (int) ($stmRes['imported'] ?? 0);
-                        $schemeStat['stm_scanned'] = (int) ($stmRes['scanned'] ?? 0);
-                        $schemeStat['stm_imported'] = $stmCount;
-                        $results['stats']['stm_imported'] += $stmCount;
-                        $results['stats']['total_files_imported'] += $stmCount;
-                    } catch (\Throwable $stmEx) {
-                        Log::warning("STM sync error for {$schemeKey}: " . $stmEx->getMessage());
+                    if ($newFiles > 0 || $force) {
+                        $repRes = $portal->downloadAndImport($this->repImporter, "RCM Auto-Sync All ({$schemeTitle}) [{$pMonth}/{$pYear}]", 0, ! $force);
+                        $repCount = count($repRes['imported'] ?? []);
+                        $schemeStat['rep_imported'] += $repCount;
+                        $results['stats']['rep_imported'] += $repCount;
+                        $results['stats']['total_files_imported'] += $repCount;
+                    }
+
+                    // 1.2 สแกนและดาวน์โหลด STM (ถ้ามี)
+                    if (config("claim_schemes.{$schemeKey}.has_stm", true)) {
+                        try {
+                            $stmRes = $portal->downloadAndImportAllStmFiles($this->stmImporter, $pYear, $pMonth, "RCM Auto-Sync All ({$schemeTitle}) [{$pMonth}/{$pYear}]");
+                            $stmCount = (int) ($stmRes['imported'] ?? 0);
+                            $schemeStat['stm_scanned'] += (int) ($stmRes['scanned'] ?? 0);
+                            $schemeStat['stm_imported'] += $stmCount;
+                            $results['stats']['stm_imported'] += $stmCount;
+                            $results['stats']['total_files_imported'] += $stmCount;
+                        } catch (\Throwable $stmEx) {
+                            Log::warning("STM sync error for {$schemeKey} [{$pMonth}/{$pYear}]: " . $stmEx->getMessage());
+                        }
                     }
                 }
 
@@ -388,33 +401,43 @@ class RcmAutoSyncService
             if ($isAuthenticated) {
                 $results['steps']['auth'] = 'เข้าสู่ระบบ e-Claim สำเร็จ (Zero-Click Authenticated)';
 
-                // 3. ดึงไฟล์ Statement (STM) ล่าสุดจาก e-Claim
-                try {
-                    $stmSync = $portal->downloadAndImportAllStmFiles($this->stmImporter, $ceYear, $month, 'RCM One-Click Sync');
-                    $results['stats']['stm_scanned'] = (int) ($stmSync['scanned'] ?? 0);
-                    $results['stats']['stm_imported'] = (int) ($stmSync['imported'] ?? 0);
-                    $results['steps']['stm'] = "Statement (STM): สแกนพบ {$results['stats']['stm_scanned']} ไฟล์, นำเข้าใหม่ {$results['stats']['stm_imported']} ไฟล์";
-                } catch (\Throwable $e) {
-                    Log::warning('RCM One-Click STM sync error: '.$e->getMessage());
-                    $results['steps']['stm_error'] = $e->getMessage();
+                $monthsToScan = [
+                    ['year' => $ceYear, 'month' => $month],
+                ];
+                $prevDate = \Carbon\Carbon::create($ceYear, $month, 1)->subMonth();
+                if (! ($prevDate->year === $ceYear && $prevDate->month === $month)) {
+                    $monthsToScan[] = ['year' => $prevDate->year, 'month' => $prevDate->month];
                 }
+
+                // 3. ดึงไฟล์ Statement (STM) ล่าสุดจาก e-Claim
+                foreach ($monthsToScan as $p) {
+                    try {
+                        $stmSync = $portal->downloadAndImportAllStmFiles($this->stmImporter, $p['year'], $p['month'], 'RCM One-Click Sync');
+                        $results['stats']['stm_scanned'] += (int) ($stmSync['scanned'] ?? 0);
+                        $results['stats']['stm_imported'] += (int) ($stmSync['imported'] ?? 0);
+                    } catch (\Throwable $e) {
+                        Log::warning("RCM One-Click STM sync error [{$p['month']}/{$p['year']}]: ".$e->getMessage());
+                    }
+                }
+                $results['steps']['stm'] = "Statement (STM): สแกนพบ {$results['stats']['stm_scanned']} ไฟล์, นำเข้าใหม่ {$results['stats']['stm_imported']} ไฟล์";
 
                 // 4. ดึงไฟล์ผลการตรวจสอบ (REP) ล่าสุดจาก e-Claim
-                try {
-                    $scanResult = $portal->scanFiles($ceYear, $month);
-                    $newFiles = (int) ($scanResult['new_files'] ?? 0);
-                    $allowedFiles = (int) ($scanResult['allowed_files'] ?? 0);
-                    $results['stats']['rep_scanned'] = $allowedFiles;
+                foreach ($monthsToScan as $p) {
+                    try {
+                        $scanResult = $portal->scanFiles($p['year'], $p['month']);
+                        $newFiles = (int) ($scanResult['new_files'] ?? 0);
+                        $allowedFiles = (int) ($scanResult['allowed_files'] ?? 0);
+                        $results['stats']['rep_scanned'] += $allowedFiles;
 
-                    if ($newFiles > 0) {
-                        $repSync = $portal->downloadAndImport($this->repImporter, 'RCM One-Click Sync', 0, true);
-                        $results['stats']['rep_imported'] = count($repSync['imported'] ?? []);
+                        if ($newFiles > 0) {
+                            $repSync = $portal->downloadAndImport($this->repImporter, "RCM One-Click Sync [{$p['month']}/{$p['year']}]", 0, true);
+                            $results['stats']['rep_imported'] += count($repSync['imported'] ?? []);
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning("RCM One-Click REP sync error [{$p['month']}/{$p['year']}]: ".$e->getMessage());
                     }
-                    $results['steps']['rep'] = "ผลการตรวจ (REP): สแกนพบ {$allowedFiles} ไฟล์, นำเข้าใหม่ {$results['stats']['rep_imported']} ไฟล์";
-                } catch (\Throwable $e) {
-                    Log::warning('RCM One-Click REP sync error: '.$e->getMessage());
-                    $results['steps']['rep_error'] = $e->getMessage();
                 }
+                $results['steps']['rep'] = "ผลการตรวจ (REP): สแกนพบ {$results['stats']['rep_scanned']} ไฟล์, นำเข้าใหม่ {$results['stats']['rep_imported']} ไฟล์";
             }
         }
 

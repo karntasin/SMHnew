@@ -46,16 +46,20 @@
         $doc = $docLabel ?? ($batch->document_no ?? $batch->filename ?? 'สรุปทุกไฟล์');
     @endphp
 
-    <h1>รายงานสรุปเปรียบเทียบข้อมูลเรียกเก็บ STM กับ ชดเชยสุทธิ และ HOSxP ตามวันที่มารับบริการ</h1>
-    <div class="meta">
-        {{ $hospitalName }} · {{ $doc }}
-        @if (!empty($startDateFilter) && !empty($endDateFilter))
-            · ช่วงวันที่รับบริการ {{ date('d/m/Y', strtotime($startDateFilter)) }} - {{ date('d/m/Y', strtotime($endDateFilter)) }}
-        @elseif (!empty($reconciliation->start_date) && !empty($reconciliation->end_date))
-            · ช่วง HOSxP {{ $reconciliation->start_date->format('d/m/Y') }} - {{ $reconciliation->end_date->format('d/m/Y') }}
-        @endif
-        · สร้างเมื่อ {{ $generatedAt }}
-    </div>
+    @php
+        $cgdMeta = e($hospitalName).' · '.e($doc);
+        if (!empty($startDateFilter) && !empty($endDateFilter)) {
+            $cgdMeta .= ' · ช่วงวันที่รับบริการ '.date('d/m/Y', strtotime($startDateFilter)).' - '.date('d/m/Y', strtotime($endDateFilter));
+        } elseif (!empty($reconciliation->start_date) && !empty($reconciliation->end_date)) {
+            $cgdMeta .= ' · ช่วง HOSxP '.$reconciliation->start_date->format('d/m/Y').' - '.$reconciliation->end_date->format('d/m/Y');
+        }
+        $cgdMeta .= ' · สร้างเมื่อ '.e($generatedAt);
+    @endphp
+    @include('partials.pdf-hospital-header', [
+        'title' => 'รายงานสรุปเปรียบเทียบข้อมูลเรียกเก็บ STM กับ ชดเชยสุทธิ และ HOSxP ตามวันที่มารับบริการ',
+        'accentColor' => '#047857',
+        'subtitle' => $cgdMeta,
+    ])
     <div class="meta">
         กรองสถานะ: <strong>{{ $statusFilterLabel ?? 'ทั้งหมด' }}</strong>
         · กรองเดือน: <strong>{{ $monthFilterLabel ?? 'ทุกเดือน' }}</strong>

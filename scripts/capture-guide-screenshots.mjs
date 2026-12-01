@@ -34,8 +34,8 @@ function loadEnv() {
 
 const env = loadEnv();
 const BASE_URL = (process.env.APP_URL || env.APP_URL || 'http://localhost/sss/my-app/public').replace(/\/$/, '');
-const EMAIL = process.env.GUIDE_LOGIN_EMAIL || env.GUIDE_LOGIN_EMAIL || 'admin@admin.com';
-const PASSWORD = process.env.GUIDE_LOGIN_PASSWORD || env.GUIDE_LOGIN_PASSWORD || 'admin123';
+const EMAIL = process.env.GUIDE_LOGIN_EMAIL || env.GUIDE_LOGIN_EMAIL || '';
+const PASSWORD = process.env.GUIDE_LOGIN_PASSWORD || env.GUIDE_LOGIN_PASSWORD || '';
 
 const ERROR_PATTERNS = [
     /404/i,

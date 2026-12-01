@@ -7,8 +7,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">งานสารสนเทศ (IM) · แบบประเมินเจ้าหน้าที่ IT รายบุคคล</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'งานสารสนเทศ (IM) · แบบประเมินเจ้าหน้าที่ IT รายบุคคล'])
     </div>
     <div class="page-footer">
         {{ $hospitalName }} · {{ $evaluation->staff_name }} · พิมพ์เมื่อ {{ $generatedAt }}

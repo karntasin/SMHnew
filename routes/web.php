@@ -49,9 +49,39 @@ Route::get('/calendar/feed/{userId}/{token}.ics', [App\Http\Controllers\Calendar
 // Smart Hospital Infographic & Presentation Showcase
 Route::get('/infographic', [App\Http\Controllers\InfographicController::class, 'index'])->name('infographic');
 
+// MRA2 Public / Bedside QR Code Scan View
+Route::get('/mra2/chart/{uuid}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'chartScanView'])->name('mra2.chart-scan');
+
+// Public Medical Equipment QR Scan & Mobile Inspection (สแกน QR Code หน้างาน ไม่ต้อง Login)
+Route::prefix('quality/medical-equipment/scan')->name('quality.medical-equipment.scan.')->group(function () {
+    Route::get('/{token}', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'scan'])->name('show');
+    Route::get('/{token}/inspect', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'scanInspectForm'])->name('inspect');
+    Route::post('/{token}/inspect', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'storeScanInspection'])->name('inspect.store');
+});
+// Route name alias for compatibility
+Route::get('/quality/medical-equipment/scan/{token}', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'scan'])->name('quality.medical-equipment.scan');
+
+
+// HOSxP vn_script Real-time API & Deep-link integration (Exempt from CSRF for Pascal Script)
+Route::match(['get', 'post'], '/api/hosxp/vn-check', [\App\Http\Controllers\Api\HosxpVnScriptApiController::class, 'check'])
+    ->middleware('throttle:120,1')
+    ->name('api.hosxp.vn-check');
+Route::get('/settings/vn-script/view/{token}', [\App\Http\Controllers\HosxpVnAlertViewController::class, 'view'])->name('settings.vn-script.view');
+Route::post('/settings/vn-script/view/{token}/ack', [\App\Http\Controllers\HosxpVnAlertViewController::class, 'acknowledge'])->name('settings.vn-script.ack');
+Route::get('/settings/vn-script/download/{filename}', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'download'])->name('settings.vn-script.download');
+
+// HOSxP vn_script Integration Settings & Simulation (รองรับทั้ง Web User และ HOSxP Guest Session)
+Route::middleware([\App\Http\Middleware\EnsureHosxpOrAuth::class])->prefix('settings/vn-script')->name('settings.vn-script.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'index'])->name('index');
+    Route::post('/simulate', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'simulate'])->name('simulate');
+    Route::post('/test-connection', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'testConnection'])->name('test-connection');
+    Route::post('/rules/{id}/toggle', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'toggleRule'])->name('rules.toggle');
+    Route::post('/departments', [\App\Http\Controllers\Settings\HosxpVnScriptSettingController::class, 'updateDepartments'])->name('departments.update');
+});
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/fshh-chat/open', [App\Http\Controllers\FshhChatController::class, 'open'])->name('fshh-chat.open');
+    Route::get('/fshh-chat/unread-count', [App\Http\Controllers\FshhChatController::class, 'unreadCount'])->name('fshh-chat.unread-count');
 
     // Calendar JSON events & actions
     Route::get('/calendar/events', [App\Http\Controllers\CalendarController::class, 'events'])->name('calendar.events');
@@ -84,6 +114,7 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
     // Department data dashboards (ข้อมูลรายแผนก)
     Route::prefix('department-data')->name('department-data.')->group(function () {
         Route::get('/', [App\Http\Controllers\DepartmentDataController::class, 'index'])->name('index');
+        Route::get('/{code}/export-excel', [App\Http\Controllers\DepartmentDataController::class, 'exportExcel'])->name('export-excel');
         Route::get('/{code}/export-pdf', [App\Http\Controllers\DepartmentDataController::class, 'exportPdf'])->name('export-pdf');
         Route::get('/{code}/export-pdf/{section}', [App\Http\Controllers\DepartmentDataController::class, 'exportSectionPdf'])->name('export-section-pdf');
         Route::get('/{code}', [App\Http\Controllers\DepartmentDataController::class, 'show'])->name('show');
@@ -137,6 +168,14 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         ->parameters(['staff' => 'staffRoster'])
         ->except(['show'])
         ->names('settings.staff');
+
+    // รายงานยกเลิกรหัสวินิจฉัย (cancel_icd10)
+    Route::prefix('settings/cancel-icd10')->name('settings.cancel-icd10.')->group(function () {
+        Route::get('/', [App\Http\Controllers\Settings\CancelIcd10Controller::class, 'index'])->name('index');
+        Route::post('/sync', [App\Http\Controllers\Settings\CancelIcd10Controller::class, 'sync'])->name('sync');
+        Route::get('/export-excel', [App\Http\Controllers\Settings\CancelIcd10Controller::class, 'exportExcel'])->name('export-excel');
+        Route::get('/export-pdf', [App\Http\Controllers\Settings\CancelIcd10Controller::class, 'exportPdf'])->name('export-pdf');
+    });
     
     // DB Settings
     Route::get('/settingsapp/database', [App\Http\Controllers\DBSettingsController::class, 'edit'])->name('setting.database');
@@ -145,6 +184,8 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
     Route::get('/settingsapp/ngrok/status', [App\Http\Controllers\DBSettingsController::class, 'ngrokStatus'])->name('setting.ngrok.status');
     Route::post('/settingsapp/ngrok/start', [App\Http\Controllers\DBSettingsController::class, 'ngrokStart'])->name('setting.ngrok.start');
     Route::post('/settingsapp/ngrok/stop', [App\Http\Controllers\DBSettingsController::class, 'ngrokStop'])->name('setting.ngrok.stop');
+
+
 
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
     Route::get('/backup', [BackupController::class, 'index'])->name('backup.index');
@@ -160,6 +201,22 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
 
     // Quality Hub (ศูนย์พัฒนาคุณภาพ)
     Route::get('/quality', [App\Http\Controllers\QualityHubController::class, 'index'])->name('quality.index');
+
+    // Quality Medical Equipment (เครื่องมือทางการแพทย์ - ศูนย์พัฒนาคุณภาพ)
+    Route::prefix('quality/medical-equipment')->name('quality.medical-equipment.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'dashboard'])->name('dashboard');
+        Route::get('/registry', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'index'])->name('index');
+        Route::get('/print-qr', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'printQr'])->name('print-qr');
+        Route::get('/settings', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'settings'])->name('settings');
+        Route::post('/settings', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'updateSettings'])->name('settings.update');
+        Route::post('/sync-env', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'syncEnvAssets'])->name('sync-env');
+        Route::post('/templates', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'storeTemplate'])->name('templates.store');
+        Route::delete('/templates/{id}', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'deleteTemplate'])->name('templates.destroy');
+        Route::get('/{id}', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'show'])->name('show');
+        Route::post('/{id}/parts', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'updateParts'])->name('parts.update');
+        Route::get('/{id}/inspect', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'inspectForm'])->name('inspect');
+        Route::post('/{id}/inspect', [\App\Http\Controllers\Quality\QualityMedicalEquipmentController::class, 'storeInspection'])->name('inspect.store');
+    });
 
     // HA Hub (งานพัฒนาคุณภาพโรงพยาบาล HA)
     Route::prefix('ha')->name('ha.')->group(function () {
@@ -356,8 +413,11 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::get('/', [App\Http\Controllers\Document\DocumentController::class, 'index'])->name('index');
         Route::get('/create', [App\Http\Controllers\Document\DocumentController::class, 'create'])->name('create');
         Route::get('/ai-summarizer', [App\Http\Controllers\Document\DocumentController::class, 'aiSummarizer'])->name('ai_summarizer');
-        Route::post('/summarize-ai', [App\Http\Controllers\Document\DocumentController::class, 'summarizeAi'])->name('summarizeAi');
+        Route::post('/summarize-ai', [App\Http\Controllers\Document\DocumentController::class, 'summarizeAi'])
+            ->middleware('throttle:15,1')
+            ->name('summarizeAi');
         Route::post('/export-docx', [App\Http\Controllers\Document\DocumentController::class, 'exportDocx'])->name('exportDocx');
+        Route::get('/{document}/memo-pdf', [App\Http\Controllers\Document\DocumentController::class, 'exportMemoPdf'])->name('memoPdf');
         Route::post('/', [App\Http\Controllers\Document\DocumentController::class, 'store'])->name('store');
         Route::get('/{document}', [App\Http\Controllers\Document\DocumentController::class, 'show'])->name('show');
         
@@ -378,6 +438,14 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
 
     Route::prefix('admin-docs')->name('admin-docs.')->group(function () {
         Route::get('/ai-summarizer', [App\Http\Controllers\Document\DocumentController::class, 'aiSummarizer'])->name('ai_summarizer');
+
+        Route::prefix('pdf-to-word')->name('pdf_to_word.')->group(function () {
+            Route::get('/', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'index'])->name('index');
+            Route::post('/ocr', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'ocr'])
+                ->middleware('throttle:15,1')
+                ->name('ocr');
+            Route::post('/export', [App\Http\Controllers\AdminDocs\PdfToWordController::class, 'export'])->name('export');
+        });
 
         Route::prefix('memos')->name('memos.')->group(function () {
             Route::get('/', [App\Http\Controllers\AdminDocs\OfficialMemoController::class, 'index'])->name('index');
@@ -644,6 +712,9 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::post('/scan/resolve', [App\Http\Controllers\Pharmacy\PharmacyBarcodeController::class, 'resolve'])->name('scan.resolve');
 
         Route::get('/stock-card', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'stockCard'])->name('stock-card');
+        Route::patch('/stock-card/movements/{movement}', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'updateStockCardMovement'])->name('stock-card.movements.update');
+        Route::delete('/stock-card/movements/{movement}', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'destroyStockCardMovement'])->name('stock-card.movements.destroy');
+        Route::post('/stock-card/logs/{log}/restore', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'restoreStockCardMovementLog'])->name('stock-card.logs.restore');
         Route::get('/labels', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'batchLabels'])->name('labels');
 
         Route::get('/sync-dispense/history', [App\Http\Controllers\Pharmacy\PharmacyInventoryController::class, 'dispenseSyncHistory'])->name('sync-dispense.history');
@@ -667,6 +738,7 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::match(['put', 'patch'], '/items/{item}', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'updateItem'])->name('items.update');
         Route::post('/items/{item}/units', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'storeUnit'])->name('items.units.store');
         Route::match(['put', 'patch'], '/items/units/{unit}', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'updateUnit'])->name('items.units.update');
+        Route::delete('/items/units/{unit}', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'destroyUnit'])->name('items.units.destroy');
         Route::post('/items/{item}/barcodes', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'storeBarcode'])->name('items.barcodes.store');
         Route::delete('/items/barcodes/{barcode}', [App\Http\Controllers\Pharmacy\PharmacyInventoryAdminController::class, 'destroyBarcode'])->name('items.barcodes.destroy');
 
@@ -1058,6 +1130,35 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::delete('/{audit}', [App\Http\Controllers\Mra\MraController::class, 'destroy'])->name('destroy');
     });
 
+    // Medical Record Audit 2 (MRA 2 - Guideline 2563)
+    Route::prefix('mra2')->name('mra2.')->group(function () {
+        // API endpoints
+        Route::get('/search-patient', [App\Http\Controllers\Mra2\Mra2Controller::class, 'searchPatient'])->name('search-patient');
+        Route::get('/auto-check/{audit}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'autoCheck'])->name('auto-check');
+        
+        // Pages
+        Route::get('/', [App\Http\Controllers\Mra2\Mra2Controller::class, 'index'])->name('index');
+        Route::get('/dashboard', [App\Http\Controllers\Mra2\Mra2Controller::class, 'dashboard'])->name('dashboard');
+        Route::get('/queue', [App\Http\Controllers\Mra2\Mra2Controller::class, 'queue'])->name('queue');
+        Route::get('/reports', [App\Http\Controllers\Mra2\Mra2Controller::class, 'reports'])->name('reports');
+        Route::get('/guide', [App\Http\Controllers\Mra2\Mra2Controller::class, 'guide'])->name('guide');
+        Route::get('/create', [App\Http\Controllers\Mra2\Mra2Controller::class, 'create'])->name('create');
+        Route::post('/', [App\Http\Controllers\Mra2\Mra2Controller::class, 'store'])->name('store');
+        Route::get('/{audit}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'show'])->name('show');
+        Route::put('/{audit}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'update'])->name('update');
+        Route::delete('/{audit}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'destroy'])->name('destroy');
+        Route::post('/{audit}/restore', [App\Http\Controllers\Mra2\Mra2Controller::class, 'restore'])->name('restore');
+        Route::delete('/{audit}/force', [App\Http\Controllers\Mra2\Mra2Controller::class, 'forceDelete'])->name('force-delete');
+        Route::get('/{audit}/audit', [App\Http\Controllers\Mra2\Mra2Controller::class, 'audit'])->name('audit');
+        Route::post('/{audit}/audit', [App\Http\Controllers\Mra2\Mra2Controller::class, 'saveAuditResults'])->name('audit.save');
+        // Settings & Criteria Management
+        Route::put('/criteria/{criteria}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'updateCriteria'])->name('criteria.update');
+        Route::post('/categories/{category}/criteria', [App\Http\Controllers\Mra2\Mra2Controller::class, 'storeCriteria'])->name('criteria.store');
+        Route::delete('/criteria/{criteria}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'destroyCriteria'])->name('criteria.destroy');
+        Route::put('/categories/{category}', [App\Http\Controllers\Mra2\Mra2Controller::class, 'updateCategory'])->name('categories.update');
+        Route::post('/reset-criteria', [App\Http\Controllers\Mra2\Mra2Controller::class, 'resetCriteria'])->name('criteria.reset');
+    });
+
     // Infection Control (IC)
     Route::prefix('ic')->name('ic.')->group(function () {
         // Dashboard
@@ -1120,9 +1221,17 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::post('/settings', [IcController::class, 'updateSettings'])->name('settings.update');
     });
 
-    // ระบบผู้ป่วยใน (IPD)
+    // ระบบผู้ป่วยใน (Doctor IPD)
     Route::prefix('ipd')->name('ipd.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Ipd\IpdDashboardController::class, 'index'])->name('index');
+
+        // แฟ้มประวัติผู้ป่วยใน (IPD Chart Flipbook & Revisions)
+        Route::get('/charts', [\App\Http\Controllers\Ipd\IpdChartController::class, 'index'])->name('charts.index');
+        Route::get('/charts/{identifier}', [\App\Http\Controllers\Ipd\IpdChartController::class, 'show'])->name('charts.show');
+        Route::put('/charts/{identifier}/annotations', [\App\Http\Controllers\Ipd\IpdChartController::class, 'saveAnnotation'])->name('charts.annotations.save');
+        Route::post('/charts/{identifier}/ocr-handwriting', [\App\Http\Controllers\Ipd\IpdChartController::class, 'ocrHandwriting'])->name('charts.ocr-handwriting');
+        Route::post('/charts/{identifier}/ocr-handwriting-batch', [\App\Http\Controllers\Ipd\IpdChartController::class, 'ocrHandwritingBatch'])->name('charts.ocr-handwriting-batch');
+        Route::post('/revisions/{revision}/restore', [\App\Http\Controllers\Ipd\IpdChartController::class, 'restoreRevision'])->name('revisions.restore');
         
         // Admission Notes
         Route::get('/admission-notes', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'index'])->name('admission-notes.index');
@@ -1133,9 +1242,29 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
         Route::delete('/admission-notes/{admission_note}', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'destroy'])->name('admission-notes.destroy');
         Route::get('/admission-notes/{admission_note}/print', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'print'])->name('admission-notes.print');
 
+        // Discharge Summaries
+        Route::get('/discharge-summaries', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'index'])->name('discharge-summaries.index');
+        Route::get('/discharge-summaries/create', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'create'])->name('discharge-summaries.create');
+        Route::post('/discharge-summaries', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'store'])->name('discharge-summaries.store');
+        Route::get('/discharge-summaries/{discharge_summary}/edit', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'edit'])->name('discharge-summaries.edit');
+        Route::put('/discharge-summaries/{discharge_summary}', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'update'])->name('discharge-summaries.update');
+        Route::delete('/discharge-summaries/{discharge_summary}', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'destroy'])->name('discharge-summaries.destroy');
+        Route::get('/discharge-summaries/{discharge_summary}/print', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'print'])->name('discharge-summaries.print');
+
+        // Admit Summaries (แบบ รง. 501 / In-Patient Summary)
+        Route::get('/inpatient-summaries', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'index'])->name('inpatient-summaries.index');
+        Route::get('/inpatient-summaries/create', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'create'])->name('inpatient-summaries.create');
+        Route::post('/inpatient-summaries', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'store'])->name('inpatient-summaries.store');
+        Route::get('/inpatient-summaries/{inpatient_summary}/edit', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'edit'])->name('inpatient-summaries.edit');
+        Route::put('/inpatient-summaries/{inpatient_summary}', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'update'])->name('inpatient-summaries.update');
+        Route::delete('/inpatient-summaries/{inpatient_summary}', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'destroy'])->name('inpatient-summaries.destroy');
+        Route::get('/inpatient-summaries/{inpatient_summary}/print', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'print'])->name('inpatient-summaries.print');
+
         // HOSxP APIs
         Route::get('/api/admissions/search', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'apiSearchPatients'])->name('api.admissions.search');
         Route::get('/api/admissions/{identifier}/prefill', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'apiGetPrefill'])->name('api.admissions.prefill');
+        Route::get('/api/discharge-summaries/{identifier}/prefill', [\App\Http\Controllers\Ipd\DischargeSummaryController::class, 'apiGetPrefill'])->name('api.discharge-summaries.prefill');
+        Route::get('/api/inpatient-summaries/{identifier}/prefill', [\App\Http\Controllers\Ipd\InpatientSummaryController::class, 'apiGetPrefill'])->name('api.inpatient-summaries.prefill');
         Route::get('/api/patients/{hn}/visits', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'apiGetPatientVisits'])->name('api.patients.visits');
         Route::get('/api/doctors', [\App\Http\Controllers\Ipd\AdmissionNoteController::class, 'apiGetDoctors'])->name('api.doctors');
     });
@@ -1186,7 +1315,22 @@ Route::middleware(['auth', 'menu.permission'])->group(function () {
     Route::post('/firewall/threat-intel/sync', [App\Http\Controllers\Firewall\FirewallController::class, 'syncThreatIntel'])->name('firewall.threat-intel.sync');
     Route::post('/firewall/threat-intel/custom', [App\Http\Controllers\Firewall\FirewallController::class, 'storeCustomIndicator'])->name('firewall.threat-intel.custom.store');
     Route::delete('/firewall/threat-intel/custom/{id}', [App\Http\Controllers\Firewall\FirewallController::class, 'destroyCustomIndicator'])->name('firewall.threat-intel.custom.destroy');
+    Route::get('/firewall/security-audit', [App\Http\Controllers\Firewall\FirewallController::class, 'securityAudit'])->name('firewall.security-audit');
+    Route::post('/firewall/security-audit/run', [App\Http\Controllers\Firewall\FirewallController::class, 'runSecurityAudit'])->name('firewall.security-audit.run');
+    Route::post('/firewall/security-audit/import', [App\Http\Controllers\Firewall\FirewallController::class, 'importSecurityAudit'])->name('firewall.security-audit.import');
+    Route::patch('/firewall/security-audit/findings/{id}/status', [App\Http\Controllers\Firewall\FirewallController::class, 'updateAuditFindingStatus'])->name('firewall.security-audit.findings.status');
+    Route::post('/firewall/security-audit/findings/{id}/block-ioc', [App\Http\Controllers\Firewall\FirewallController::class, 'blockIndicatorFromAudit'])->name('firewall.security-audit.findings.block-ioc');
+    Route::post('/firewall/security-audit/notify', [App\Http\Controllers\Firewall\FirewallController::class, 'notifyAuditSummary'])->name('firewall.security-audit.notify');
+    Route::get('/firewall/security-audit/export', [App\Http\Controllers\Firewall\FirewallController::class, 'exportAuditRules'])->name('firewall.security-audit.export');
+    Route::post('/firewall/security-audit/clear-ip', [App\Http\Controllers\Firewall\FirewallController::class, 'clearBehavioralIp'])->name('firewall.security-audit.clear-ip');
+    Route::post('/firewall/security-audit/block-ip', [App\Http\Controllers\Firewall\FirewallController::class, 'blockBehavioralIp'])->name('firewall.security-audit.block-ip');
 });
+
+Route::get('/api/firewall/threat-intel/external-feed.txt', [App\Http\Controllers\Firewall\FirewallController::class, 'externalThreatFeed'])
+    ->name('firewall.threat-intel.external-feed');
+
+Route::post('/api/firewall/security-audit/ingest', [App\Http\Controllers\Firewall\FirewallController::class, 'ingestAuditWebhook'])
+    ->name('firewall.security-audit.ingest');
 
 // Organization Chat API (LIFF / Cloudflare Worker — ไม่ใช้ auth session ของเว็บ)
 Route::match(
@@ -1300,6 +1444,138 @@ Route::middleware(['web', 'auth'])->group(function () {
     });
 });
 
+Route::middleware([\App\Http\Middleware\RestrictDevRouteAccess::class])->group(function () {
+Route::get('/dev/setup-vn-script', function () {
+    try {
+        // 1. Run migration
+        \Illuminate\Support\Facades\Artisan::call('migrate', [
+            '--path' => 'database/migrations/2026_11_22_160000_create_hosxp_vn_script_tables.php',
+            '--force' => true,
+        ]);
+
+        // 2. Seed default rules (Screening Quality Checklist & Clinical Safety)
+        $rules = [
+            [
+                'rule_code' => 'SCREEN_VITAL_SIGNS',
+                'name' => 'ตรวจสอบสัญญาณชีพ (ความดันและชีพจร)',
+                'category' => 'quality',
+                'severity' => 'warning',
+                'description' => 'ตรวจสอบว่ามีการบันทึกค่าความดันโลหิต (BPS/BPD) และชีพจร (Pulse) ใน opdscreen หรือไม่',
+                'is_active' => true,
+                'order_num' => 1,
+            ],
+            [
+                'rule_code' => 'SCREEN_PHYSICAL_BMI',
+                'name' => 'ตรวจสอบน้ำหนัก ส่วนสูง และ BMI',
+                'category' => 'quality',
+                'severity' => 'warning',
+                'description' => 'ตรวจสอบว่ามีการบันทึกน้ำหนัก (BW) และส่วนสูง (Height) เพื่อคำนวณค่า BMI ตามเกณฑ์มาตรฐาน',
+                'is_active' => true,
+                'order_num' => 2,
+            ],
+            [
+                'rule_code' => 'SCREEN_BEHAVIOR_SMOKE_DRINK',
+                'name' => 'ตรวจสอบการคัดกรองบุหรี่และสุรา',
+                'category' => 'quality',
+                'severity' => 'info',
+                'description' => 'ตรวจสอบการลงบันทึกการสูบบุหรี่ (smoking_type_id) และการดื่มสุรา (drinking_type_id)',
+                'is_active' => true,
+                'order_num' => 3,
+            ],
+            [
+                'rule_code' => 'SCREEN_CHIEF_COMPLAINT',
+                'name' => 'ตรวจสอบการบันทึกอาการสำคัญ (Chief Complaint)',
+                'category' => 'quality',
+                'severity' => 'warning',
+                'description' => 'ตรวจสอบการลงบันทึกอาการสำคัญ (CC) ของผู้ป่วยในหน้าจอคัดกรอง',
+                'is_active' => true,
+                'order_num' => 4,
+            ],
+            [
+                'rule_code' => 'AUTHEN_CODE_CHECK',
+                'name' => 'ตรวจสอบการขอเลข Authen Code (สปสช.)',
+                'category' => 'right',
+                'severity' => 'warning',
+                'description' => 'ตรวจสอบการขอเลข Authen Code ในตาราง visit_pttype สำหรับผู้ป่วยสิทธิ สปสช./บัตรทอง',
+                'is_active' => true,
+                'order_num' => 5,
+            ],
+            [
+                'rule_code' => 'DRUG_ALLERGY_ALERT',
+                'name' => 'ตรวจสอบประวัติแพ้ยา (Drug Allergy Alert)',
+                'category' => 'medication',
+                'severity' => 'danger',
+                'description' => 'ตรวจสอบประวัติการแพ้ยาจากตาราง opd_allergy ของผู้ป่วย ป้องกันการสั่งยาซ้ำซ้อนหรือยาที่แพ้',
+                'is_active' => true,
+                'order_num' => 6,
+            ],
+            [
+                'rule_code' => 'HIGH_BP_ALERT',
+                'name' => 'เฝ้าระวังความดันโลหิตสูงวิกฤต (SBP ≥ 160 mmHg)',
+                'category' => 'clinical',
+                'severity' => 'danger',
+                'description' => 'แจ้งเตือนเมื่อพบค่าความดันโลหิตสูงวิกฤต (SBP ≥ 160 หรือ ≥ 180 mmHg) เพื่อส่งพบแพทย์ด่วน',
+                'is_active' => true,
+                'order_num' => 7,
+            ],
+        ];
+
+        foreach ($rules as $r) {
+            \App\Models\HosxpVnScriptRule::updateOrCreate(
+                ['rule_code' => $r['rule_code']],
+                $r
+            );
+        }
+
+        // 3. Add to menus table under 'ตั้งค่าระบบ' (parent_id = 100)
+        $parent = \Illuminate\Support\Facades\DB::table('menus')->where('id', 100)->first()
+            ?? \Illuminate\Support\Facades\DB::table('menus')->where('route', 'settings.hub')->first();
+
+        $existing = \Illuminate\Support\Facades\DB::table('menus')->where('route', 'settings.vn-script.index')->first();
+        if (! $existing) {
+            \Illuminate\Support\Facades\DB::table('menus')->insert([
+                'title' => 'vn_script',
+                'icon' => 'Code',
+                'route' => 'settings.vn-script.index',
+                'permission_name' => null,
+                'parent_id' => $parent?->id ?? 100,
+                'order' => 20,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } else {
+            \Illuminate\Support\Facades\DB::table('menus')->where('id', $existing->id)->update([
+                'title' => 'vn_script',
+                'parent_id' => $parent?->id ?? 100,
+                'permission_name' => null,
+            ]);
+        }
+
+        // 4. Save default allowed department '002' and generate updated scripts
+        app(\App\Services\Hosxp\HosxpVnScriptService::class)->saveAllowedDepartments(['002']);
+
+        $hosxpDeps = \Illuminate\Support\Facades\DB::connection('hosxp')
+            ->table('depcode_vn_script_allow')
+            ->get();
+
+        $hosxpScripts = \Illuminate\Support\Facades\DB::connection('hosxp')
+            ->table('sys_app_script')
+            ->select('script_name', 'allow_user_run', 'update_date_time')
+            ->get();
+
+        return response()->json([
+            'status' => 'success',
+            'hosxp_allowed_deps' => $hosxpDeps,
+            'hosxp_scripts' => $hosxpScripts,
+        ]);
+    } catch (\Throwable $e) {
+        return response()->json([
+            'status' => 'error',
+            'message' => $e->getMessage(),
+        ], 500);
+    }
+});
+
 Route::get('/dev/config-cache', function () {
     \Illuminate\Support\Facades\Artisan::call('config:clear');
     \Illuminate\Support\Facades\Artisan::call('config:cache');
@@ -1378,6 +1654,18 @@ Route::get('/dev/update-rcm-scrubber-menu', function () {
     return response('Updated menu title to ตรวจก่อนเบิก successfully.');
 });
 
+Route::get('/dev/run-mra2-migration', function () {
+    \Illuminate\Support\Facades\Artisan::call('migrate', [
+        '--path' => 'database/migrations/2026_11_20_150000_create_mra2_tables.php',
+        '--force' => true,
+    ]);
+
+    $seeder = new \Database\Seeders\Mra2CriteriaSeeder();
+    $seeder->run();
+
+    return response('MRA2 migration & menu setup completed successfully.');
+});
+
 Route::get('/dev/run-calendar-migrations', function () {
     \Illuminate\Support\Facades\Artisan::call('migrate', [
         '--path' => 'database/migrations/2026_10_27_083000_create_app_calendar_events_table.php',
@@ -1425,6 +1713,7 @@ Route::get('/dev/run-calendar-migrations', function () {
         'menu' => $menu,
     ]);
 });
+});
 
 
 // Windows Agent Endpoints (Public/Agent access, CSRF exempt)
@@ -1435,11 +1724,14 @@ Route::get('/im/agent/rustdesk.exe', [App\Http\Controllers\Im\AgentController::c
 Route::get('/im/agent/meshagent.exe', [App\Http\Controllers\Im\AgentController::class, 'meshAgentBinary'])->name('im.agent.meshagent');
 Route::get('/im/agent/meshagent.msh', [App\Http\Controllers\Im\AgentController::class, 'meshAgentSettings'])->name('im.agent.meshsettings');
 Route::get('/im/remote/{asset}/connect', [App\Http\Controllers\Im\AgentController::class, 'remoteConnect'])->name('im.remote.connect');
-Route::post('/api/im/agent/report', [App\Http\Controllers\Im\AgentController::class, 'report'])->name('im.agent.report');
+Route::post('/api/im/agent/report', [App\Http\Controllers\Im\AgentController::class, 'report'])
+    ->middleware('throttle:30,1')
+    ->name('im.agent.report');
 
 // ==========================================
 // RCM (Revenue Cycle Management) - CSOP & CIPN
 // ==========================================
+
 Route::middleware(['auth'])->group(function () {
     Route::get('/reconcile/c-deny/{code}/cases', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'cDenyCases']);
 });
@@ -1485,6 +1777,7 @@ Route::prefix('rcm')->name('rcm.')->middleware(['auth'])->group(function () {
     Route::post('/reconcile/upload-stm', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'uploadStm'])->name('reconcile.upload');
     Route::post('/reconcile/auto-settle', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'autoSettle'])->name('reconcile.auto-settle');
     Route::get('/reconcile/c-deny/{code}/cases', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'cDenyCases'])->name('reconcile.c-deny-cases');
+    Route::get('/reconcile/c-deny-search', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'searchCDeny'])->name('reconcile.c-deny-search');
     Route::post('/reconcile/appeal/{id}', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'createAppeal'])->name('reconcile.appeal');
     Route::get('/reconcile-report/excel', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'exportExcel'])->name('reconcile.export-excel');
     Route::get('/reconcile-report/pdf', [App\Http\Controllers\Rcm\RcmReconcileController::class, 'exportPdf'])->name('reconcile.export-pdf');
@@ -1560,6 +1853,20 @@ Route::prefix('rcm')->name('rcm.')->middleware(['auth'])->group(function () {
         Route::get('/export-pdf', [App\Http\Controllers\Rcm\RcmImportController::class, 'exportPdf'])->name('export-pdf');
     });
 });
+
+// Deception / Canary Trap routes (detect automated scanners & AI pentesting agents with zero false positives)
+foreach ([
+    '/backup.sql',
+    '/db_backup.sql',
+    '/swagger.json',
+    '/v2/api-docs',
+    '/api/v1/debug/users',
+    '/actuator/env',
+    '/phpinfo.php',
+    '/admin-backup.zip',
+] as $canaryPath) {
+    Route::any($canaryPath, [App\Http\Controllers\Firewall\CanaryTrapController::class, 'trap']);
+}
 
 
 

@@ -4,14 +4,17 @@ namespace App\Http\Controllers\Ipd;
 
 use App\Http\Controllers\Controller;
 use App\Models\IpdAdmissionNote;
+use App\Models\IpdFormRevision;
 use App\Services\Hosxp\IpdHosxpService;
+use App\Services\Ipd\IpdRevisionService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
 class AdmissionNoteController extends Controller
 {
     public function __construct(
-        protected IpdHosxpService $hosxpService
+        protected IpdHosxpService $hosxpService,
+        protected IpdRevisionService $revisionService
     ) {}
 
     protected function checkRole(Request $request): void
@@ -33,12 +36,17 @@ class AdmissionNoteController extends Controller
     {
         $this->checkRole($request);
 
-        $query = IpdAdmissionNote::with(['creator:id,name'])
+        $search = trim((string) $request->input('search', ''));
+        $tab = (string) $request->input('tab', 'overview');
+        if (! in_array($tab, ['overview', 'pending', 'active', 'discharged', 'all'], true)) {
+            $tab = 'overview';
+        }
+
+        $baseQuery = IpdAdmissionNote::with(['creator:id,name'])
             ->orderByDesc('id');
 
-        if ($request->filled('search')) {
-            $search = trim($request->input('search'));
-            $query->where(function ($q) use ($search) {
+        if ($search !== '') {
+            $baseQuery->where(function ($q) use ($search) {
                 $q->where('hn', 'like', "%{$search}%")
                   ->orWhere('an', 'like', "%{$search}%")
                   ->orWhere('patient_name', 'like', "%{$search}%")
@@ -46,14 +54,169 @@ class AdmissionNoteController extends Controller
             });
         }
 
-        $notes = $query->paginate(15)->withQueryString();
+        $allMatchingMeta = (clone $baseQuery)->get(['id', 'an', 'hn', 'admit_date']);
+        $lookupItems = $allMatchingMeta->map(fn (IpdAdmissionNote $n) => [
+            'key' => "adm-{$n->id}",
+            'an' => $n->an,
+            'hn' => $n->hn,
+            'admit_date' => $n->admit_date,
+        ])->values()->all();
+
+        $statusMap = $this->hosxpService->resolveStatusesForItems($lookupItems);
+
+        $activeNoteIds = [];
+        $dischargedNoteIds = [];
+        foreach ($allMatchingMeta as $meta) {
+            $st = $statusMap["adm-{$meta->id}"] ?? null;
+            if ($st && $st['is_discharged']) {
+                $dischargedNoteIds[] = $meta->id;
+            } else {
+                $activeNoteIds[] = $meta->id;
+            }
+        }
+
+        $hydrateNotes = function ($collection) use ($statusMap) {
+            return $collection->map(function (IpdAdmissionNote $n) use ($statusMap) {
+                $st = $statusMap["adm-{$n->id}"] ?? null;
+                $n->setAttribute('resolved_an', $n->an ?: ($st['an'] ?? null));
+                $n->setAttribute('is_discharged', $st ? $st['is_discharged'] : false);
+                $n->setAttribute('hosxp_dchdate', $st['dchdate_thai'] ?? $st['dchdate'] ?? null);
+                if (empty($n->ward) && ! empty($st['ward_name'])) {
+                    $n->setAttribute('ward', $st['ward_name']);
+                }
+
+                return $n;
+            });
+        };
+
+        $activeNotes = count($activeNoteIds) > 0
+            ? $hydrateNotes((clone $baseQuery)->whereIn('id', $activeNoteIds)->get())->values()->all()
+            : [];
+
+        $dischargedNotes = (clone $baseQuery)
+            ->whereIn('id', count($dischargedNoteIds) > 0 ? $dischargedNoteIds : [0])
+            ->paginate(15, ['*'], 'discharged_page')
+            ->withQueryString();
+        $dischargedNotes->setCollection($hydrateNotes($dischargedNotes->getCollection()));
+
+        $notes = (clone $baseQuery)
+            ->paginate(15, ['*'], 'page')
+            ->withQueryString();
+        $notes->setCollection($hydrateNotes($notes->getCollection()));
+
+        // ดึงรายชื่อผู้ป่วยที่กำลัง Admit ใน HOSxP แล้วแยกเคสที่ยังไม่มี Admission Note ออกมาชัดเจน
+        $activeHosxp = $this->hosxpService->searchAdmissions($search, 200, 'ipd');
+        $pendingPatients = $this->filterPendingAdmissions($activeHosxp);
 
         return Inertia::render('IPD/AdmissionNote/Index', [
+            'pendingPatients' => $pendingPatients,
+            'activeNotes' => $activeNotes,
+            'dischargedNotes' => $dischargedNotes,
             'notes' => $notes,
+            'counts' => [
+                'pending' => count($pendingPatients),
+                'active' => count($activeNoteIds),
+                'discharged' => count($dischargedNoteIds),
+                'all' => $allMatchingMeta->count(),
+            ],
             'filters' => [
-                'search' => $request->input('search', ''),
+                'search' => $search,
+                'tab' => $tab,
             ],
         ]);
+    }
+
+    /**
+     * คัดกรองผู้ป่วยกำลัง Admit จาก HOSxP ที่ยังไม่มีการบันทึก Admission Note
+     *
+     * @param  array<int, array<string, mixed>>  $activeHosxp
+     * @return array<int, array<string, mixed>>
+     */
+    protected function filterPendingAdmissions(array $activeHosxp): array
+    {
+        if (count($activeHosxp) === 0) {
+            return [];
+        }
+
+        $activeAns = collect($activeHosxp)
+            ->pluck('an')
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $activeHns = [];
+        foreach ($activeHosxp as $row) {
+            $rawHn = trim((string) ($row['hn'] ?? ''));
+            if ($rawHn === '') {
+                continue;
+            }
+            $activeHns[] = $rawHn;
+            $norm = $this->hosxpService->normalizeHn($rawHn);
+            if ($norm !== '') {
+                $activeHns[] = $norm;
+            }
+            if (ctype_digit($rawHn)) {
+                $activeHns[] = str_pad($rawHn, 9, '0', STR_PAD_LEFT);
+            }
+        }
+        $activeHns = array_values(array_unique($activeHns));
+
+        $recordedAnSet = [];
+        $recordedHnDateSet = [];
+
+        if (count($activeAns) > 0 || count($activeHns) > 0) {
+            $existingNotes = IpdAdmissionNote::query()
+                ->where(function ($q) use ($activeAns, $activeHns) {
+                    if (count($activeAns) > 0) {
+                        $q->whereIn('an', $activeAns);
+                    }
+                    if (count($activeHns) > 0) {
+                        $method = count($activeAns) > 0 ? 'orWhereIn' : 'whereIn';
+                        $q->{$method}('hn', $activeHns);
+                    }
+                })
+                ->get(['id', 'an', 'hn', 'admit_date']);
+
+            $existingStatusMap = $this->hosxpService->resolveStatusesForItems(
+                $existingNotes->map(fn (IpdAdmissionNote $n) => [
+                    'key' => "chk-{$n->id}",
+                    'an' => $n->an,
+                    'hn' => $n->hn,
+                    'admit_date' => $n->admit_date,
+                ])->values()->all()
+            );
+
+            foreach ($existingNotes as $n) {
+                $st = $existingStatusMap["chk-{$n->id}"] ?? null;
+                $resolvedAn = trim((string) ($n->an ?: ($st['an'] ?? '')));
+                if ($resolvedAn !== '') {
+                    $recordedAnSet[$resolvedAn] = true;
+                }
+
+                $normHn = $this->hosxpService->normalizeHn($n->hn);
+                $isoDate = $this->hosxpService->normalizeDateToIso($n->admit_date);
+                if ($normHn !== '' && $isoDate !== null) {
+                    $recordedHnDateSet["{$normHn}|{$isoDate}"] = true;
+                }
+            }
+        }
+
+        return array_values(array_filter($activeHosxp, function (array $row) use ($recordedAnSet, $recordedHnDateSet) {
+            $an = trim((string) ($row['an'] ?? ''));
+            if ($an !== '' && isset($recordedAnSet[$an])) {
+                return false;
+            }
+
+            $normHn = $this->hosxpService->normalizeHn($row['hn'] ?? '');
+            $isoDate = $this->hosxpService->normalizeDateToIso($row['admit_date_raw'] ?? $row['admit_date'] ?? null);
+            if ($normHn !== '' && $isoDate !== null && isset($recordedHnDateSet["{$normHn}|{$isoDate}"])) {
+                return false;
+            }
+
+            return true;
+        }));
     }
 
     /**
@@ -97,10 +260,18 @@ class AdmissionNoteController extends Controller
         // ดึงรายชื่อแพทย์ที่มีเลข ว. จาก HOSxP
         $doctors = $this->hosxpService->getDoctorsWithLicense();
 
+        $this->revisionService->ensureBaselineIfMissing(IpdRevisionService::TYPE_ADMISSION_NOTE, $admission_note);
+        $revisions = IpdFormRevision::with('editor:id,name')
+            ->where('form_type', IpdRevisionService::TYPE_ADMISSION_NOTE)
+            ->where('form_id', $admission_note->id)
+            ->orderByDesc('version_number')
+            ->get();
+
         return Inertia::render('IPD/AdmissionNote/Form', [
             'initialData' => $admission_note->form_data,
             'note' => $admission_note,
             'doctors' => $doctors,
+            'revisions' => $revisions,
             'isEdit' => true,
             'recentAdmissions' => [],
         ]);
@@ -155,11 +326,21 @@ class AdmissionNoteController extends Controller
             'updated_by' => $request->user()->id,
         ]);
 
+        $this->revisionService->recordSnapshot(
+            IpdRevisionService::TYPE_ADMISSION_NOTE,
+            $note,
+            $validated['form_data'],
+            null,
+            $request->user()->id,
+            'created'
+        );
+
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
                 'message' => 'บันทึกแบบบันทึกสำเร็จ',
                 'id' => $note->id,
+                'note' => $note->fresh(['creator:id,name']),
             ]);
         }
 
@@ -194,6 +375,8 @@ class AdmissionNoteController extends Controller
             'status' => 'nullable|string',
         ]);
 
+        $previousFormData = is_array($admission_note->form_data) ? $admission_note->form_data : [];
+
         $admission_note->update([
             'hn' => $validated['hn'],
             'an' => $validated['an'] ?? null,
@@ -215,11 +398,24 @@ class AdmissionNoteController extends Controller
             'updated_by' => $request->user()->id,
         ]);
 
+        $this->revisionService->ensureBaselineIfMissing(IpdRevisionService::TYPE_ADMISSION_NOTE, $admission_note);
+        $revision = $this->revisionService->recordSnapshot(
+            IpdRevisionService::TYPE_ADMISSION_NOTE,
+            $admission_note,
+            $validated['form_data'],
+            $previousFormData,
+            $request->user()->id,
+            'updated',
+            $request->input('change_summary')
+        );
+
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
                 'message' => 'อัปเดตแบบบันทึกสำเร็จ',
                 'id' => $admission_note->id,
+                'note' => $admission_note->fresh(['creator:id,name']),
+                'revision' => $revision->load('editor:id,name'),
             ]);
         }
 

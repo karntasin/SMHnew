@@ -22,6 +22,7 @@ const ALIASES: Record<string, string> = {
   Code2: 'Code',
   ClipboardCheck: 'CheckSquare',
   FileCheck: 'CheckSquare',
+  FileCheck2: 'CheckSquare',
   ShieldAlert: 'AlertTriangle',
   UserCheck: 'UserCheck',
   CalendarDays: 'CalendarDays',

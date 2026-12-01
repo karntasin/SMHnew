@@ -173,8 +173,22 @@
     @endphp
 
     <div class="header-band">
-        <h1>รายงานรายละเอียดตามสิทธิ์การรักษา</h1>
-        <div class="sub">รายได้ตามสิทธิ์การรักษา · เรียงตามรายได้รวมมาก → น้อย · OPD: opitemrece · IPD: an_stat</div>
+        <table style="width:100%; border-collapse:collapse;">
+            <tr>
+                @if (!empty($hospitalLogoUri))
+                    <td style="width:54px; vertical-align:middle; padding-right:10px;">
+                        <div style="width:46px; height:46px; background:#ffffff; border-radius:7px; padding:3px; text-align:center;">
+                            <img src="{{ $hospitalLogoUri }}" alt="โลโก้โรงพยาบาลค่ายสุรสิงหนาท" style="width:40px; height:40px; object-fit:contain; display:block;">
+                        </div>
+                    </td>
+                @endif
+                <td style="vertical-align:middle;">
+                    <div style="font-size:8.5px; opacity:0.9; margin-bottom:2px;">{{ $hospitalName ?? 'โรงพยาบาลค่ายสุรสิงหนาท' }} · FORT SURASINGHANAT HOSPITAL</div>
+                    <h1>รายงานรายละเอียดตามสิทธิ์การรักษา</h1>
+                    <div class="sub">รายได้ตามสิทธิ์การรักษา · เรียงตามรายได้รวมมาก → น้อย · OPD: opitemrece · IPD: an_stat</div>
+                </td>
+            </tr>
+        </table>
     </div>
 
     <table class="meta-row">

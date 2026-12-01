@@ -1,21 +1,29 @@
 import { Link, usePage } from '@inertiajs/react';
-import { FilePlus2, Mic, Settings2 } from 'lucide-react';
+import { FilePlus2, FileUp, Mic, Settings2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const tabs = [
     { id: 'list', label: 'รายการหนังสือ', icon: Mic },
     { id: 'write', label: 'เขียนหนังสือ', icon: FilePlus2 },
+    { id: 'pdf-to-word', label: 'แปลง PDF เป็น Word', icon: FileUp },
     { id: 'settings', label: 'ตั้งค่า', icon: Settings2 },
 ] as const;
 
 export default function MemoSubNav() {
     const { url } = usePage();
     const path = url.split('?')[0];
-    const active = path.includes('/settings') ? 'settings' : path.includes('/create') || path.includes('/edit') ? 'write' : 'list';
+    const active = path.includes('/pdf-to-word')
+        ? 'pdf-to-word'
+        : path.includes('/settings')
+          ? 'settings'
+          : path.includes('/create') || path.includes('/edit')
+            ? 'write'
+            : 'list';
 
     const hrefs: Record<(typeof tabs)[number]['id'], string> = {
         list: route('admin-docs.memos.index'),
         write: route('admin-docs.memos.create'),
+        'pdf-to-word': route('admin-docs.pdf_to_word.index'),
         settings: route('admin-docs.memos.settings'),
     };
 

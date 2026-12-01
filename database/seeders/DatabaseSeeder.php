@@ -14,14 +14,17 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
         ]);
 
-        $user = User::factory()->create([
-            'name' => 'Admin',
-            'email' => 'admin@admin.com',
-            'password' => Hash::make('admin123'),
-            'profile_completed' => true,
-        ]);
+        if (User::role('admin')->doesntExist()) {
+            $user = User::factory()->create([
+                'name' => 'Admin',
+                'email' => env('ADMIN_EMAIL', 'admin@smh.local'),
+                'password' => Hash::make(env('ADMIN_INITIAL_PASSWORD', '123456')),
+                'must_change_password' => true,
+                'profile_completed' => true,
+            ]);
 
-        $user->assignRole('admin');
+            $user->assignRole('admin');
+        }
 
         $this->call([
             MenuSeeder::class,

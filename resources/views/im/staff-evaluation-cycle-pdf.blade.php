@@ -7,8 +7,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">งานสารสนเทศ (IM) · ประเมินเจ้าหน้าที่ IT ตามมาตรฐาน HA / HAIT</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'งานสารสนเทศ (IM) · ประเมินเจ้าหน้าที่ IT ตามมาตรฐาน HA / HAIT'])
     </div>
     <div class="page-footer">
         {{ $hospitalName }} · วงรอบ {{ $cycleLabel }} · พิมพ์เมื่อ {{ $generatedAt }}

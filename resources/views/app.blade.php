@@ -45,19 +45,6 @@
         <link rel="manifest" href="{{ asset('manifest.json') }}">
     @endif
 
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js?v=4').then(reg => {
-                    reg.update();
-                }).catch(err => {
-                    console.log('SW registration skipped or error:', err);
-                });
-            });
-        }
-    </script>
-
-
     @routes
     @viteReactRefresh
     @vite(['resources/js/app.tsx'])

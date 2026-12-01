@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import axios from 'axios';
 import { convertThaiWordsToNumbers } from './thaiNumberNormalizer';
+import { detectDeviceOS, type DeviceOS } from '@/components/biometrics/permission-guide-dialog';
 
 declare const route: (name: string, params?: any) => string;
 
 export type SpeechAction = 'undo' | 'sentence' | 'space' | 'append';
+export type MicPermissionState = 'prompt' | 'granted' | 'denied' | 'insecure' | 'unsupported';
 type SpeechCallback = (action: SpeechAction, spokenText?: string) => void;
 
 // Whisper VAD timing (optimized for responsiveness)
@@ -123,6 +125,14 @@ export function useVoiceDictation({
     const [interim, setInterim] = useState('');
     const [error, setError] = useState('');
     const [engine, setEngine] = useState<'browser' | 'whisper'>('browser');
+    const [permissionDenied, setPermissionDenied] = useState(false);
+    const [permissionState, setPermissionState] = useState<MicPermissionState>(() => {
+        if (typeof window === 'undefined') return 'prompt';
+        if (!window.isSecureContext) return 'insecure';
+        if (!navigator.mediaDevices?.getUserMedia && !getBrowserSpeechCtor()) return 'unsupported';
+        return 'prompt';
+    });
+    const osType: DeviceOS = detectDeviceOS();
 
     const onActionRef = useRef(onAction);
     onActionRef.current = onAction;
@@ -204,7 +214,34 @@ export function useVoiceDictation({
     }, []);
 
     useEffect(() => {
+        // Query microphone permission status where supported (Chrome/Android/Desktop; Safari iOS falls back gracefully)
+        let active = true;
+        if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+            navigator.permissions
+                .query({ name: 'microphone' as PermissionName })
+                .then((status) => {
+                    if (!active) return;
+                    const sync = () => {
+                        if (!active) return;
+                        if (status.state === 'granted') {
+                            setPermissionState('granted');
+                            setPermissionDenied(false);
+                        } else if (status.state === 'denied') {
+                            setPermissionState('denied');
+                            setPermissionDenied(true);
+                        } else {
+                            setPermissionState('prompt');
+                        }
+                    };
+                    sync();
+                    status.onchange = sync;
+                })
+                .catch(() => {
+                    // iOS Safari does not support Permissions API for 'microphone'
+                });
+        }
         return () => {
+            active = false;
             wantRef.current = false;
             stopAudioTracks();
             stopBrowserSpeech();
@@ -258,6 +295,16 @@ export function useVoiceDictation({
                 if (!wantRef.current) {
                     unregisterActiveSession(sessionIdRef.current);
                 }
+                return;
+            }
+            // If browser recognition fails due to permission denial, surface Android/Apple guide immediately
+            if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+                setPermissionDenied(true);
+                setPermissionState('denied');
+                setError('ไมโครโฟนถูกปฏิเสธสิทธิ์ กรุณาอนุญาตไมโครโฟนสำหรับเว็บนี้');
+                wantRef.current = false;
+                setListening(false);
+                unregisterActiveSession(sessionIdRef.current);
                 return;
             }
             // If browser recognition fails, fallback to Whisper
@@ -421,18 +468,67 @@ export function useVoiceDictation({
 
             setListening(true);
             setEngine('whisper');
+            setPermissionState('granted');
+            setPermissionDenied(false);
             hadSpeechRef.current = false;
             silenceSinceRef.current = 0;
             speechStartedAtRef.current = 0;
             chunkStartedAtRef.current = Date.now();
             rafRef.current = requestAnimationFrame(tickVad);
-        } catch {
-            setError('ไม่สามารถเปิดใช้งานไมโครโฟนได้');
+        } catch (err: any) {
+            const errName = String(err?.name || '');
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                setPermissionDenied(true);
+                setPermissionState('denied');
+                setError('ไมโครโฟนถูกปิดกั้นสิทธิ์ กรุณาอนุญาตการใช้ไมโครโฟน');
+            } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                setError('ไม่พบอุปกรณ์ไมโครโฟนบนเครื่องนี้');
+            } else {
+                setError('ไม่สามารถเปิดใช้งานไมโครโฟนได้');
+            }
             wantRef.current = false;
             setListening(false);
             unregisterActiveSession(sessionIdRef.current);
         }
     };
+
+    /**
+     * Trigger an explicit user-gesture microphone permission prompt for Android Chrome & Apple iOS/iPadOS Safari.
+     */
+    const requestMicrophonePermission = useCallback(async (): Promise<boolean> => {
+        if (typeof window === 'undefined') return false;
+        if (!window.isSecureContext) {
+            setPermissionState('insecure');
+            setError('บนมือถือ Android / Apple ต้องเข้าใช้งานผ่าน HTTPS (หรือ localhost) เพื่อเปิดไมโครโฟน');
+            return false;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+            setPermissionState('unsupported');
+            setError('เบราว์เซอร์นี้ไม่รองรับการขอสิทธิ์ไมโครโฟน');
+            return false;
+        }
+
+        setError('');
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((t) => t.stop());
+            setPermissionState('granted');
+            setPermissionDenied(false);
+            return true;
+        } catch (err: any) {
+            const errName = String(err?.name || '');
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                setPermissionDenied(true);
+                setPermissionState('denied');
+                setError('ไม่ได้รับอนุญาตใช้ไมโครโฟน กรุณาเปิดสิทธิ์ในการตั้งค่าเบราว์เซอร์');
+            } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                setError('ไม่พบไมโครโฟนบนอุปกรณ์นี้');
+            } else {
+                setError('ไม่สามารถเข้าถึงไมโครโฟนได้: ' + (err?.message || errName));
+            }
+            return false;
+        }
+    }, []);
 
     const start = useCallback(async () => {
         if (wantRef.current) return;
@@ -480,6 +576,10 @@ export function useVoiceDictation({
         interim,
         error,
         engine,
+        permissionState,
+        permissionDenied,
+        osType,
+        requestMicrophonePermission,
         start,
         stop,
         toggle,

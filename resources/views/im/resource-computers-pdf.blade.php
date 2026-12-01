@@ -17,7 +17,7 @@
             src: url('{{ $fontBoldUri }}') format('truetype');
         }
         @page {
-            margin: 48px 18px 36px 18px;
+            margin: 58px 18px 36px 18px;
             size: A4 landscape;
         }
         * {
@@ -32,7 +32,7 @@
         }
         .page-header {
             position: fixed;
-            top: -38px;
+            top: -46px;
             left: 0;
             right: 0;
             border-bottom: 1.5px solid #0284c7;
@@ -295,8 +295,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">กลุ่มงานสารสนเทศทางการแพทย์ (IM) · แผนกเทคโนโลยีสารสนเทศและการสื่อสาร (ICT) · ทะเบียนทรัพยากร IT</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'กลุ่มงานสารสนเทศทางการแพทย์ (IM) · แผนกเทคโนโลยีสารสนเทศและการสื่อสาร (ICT) · ทะเบียนทรัพยากร IT'])
     </div>
 
     <div class="page-footer">

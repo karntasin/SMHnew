@@ -158,6 +158,8 @@ class UserController extends Controller
             return back()->with('error', 'ไม่สามารถลบบัญชีของตัวเองได้');
         }
 
+        $userId = $user->id;
+
         $user->syncRoles([]);
         $user->positions()->detach();
         $user->departments()->detach();
@@ -166,6 +168,9 @@ class UserController extends Controller
         }
 
         $user->delete();
+
+        // ตัด session ทั้งหมดของผู้ใช้ที่ถูกลบทันที ป้องกัน session token ตกค้าง
+        DB::table('sessions')->where('user_id', $userId)->delete();
 
         return redirect()->route('users.index')->with('success', 'ลบผู้ใช้งานสำเร็จ');
     }

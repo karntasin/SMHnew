@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { detectPersistentPlatform, isPersistentAuthDevice } from '@/lib/device-detection';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -315,6 +316,11 @@ export default function VoiceLoginModal({
         formData.append('challenge_token', challenge.token);
         formData.append('spoken_text', transcribedTextRef.current);
         formData.append('identifier', identifier.trim());
+        formData.append('remember', isPersistentAuthDevice() ? '1' : '0');
+        const platform = detectPersistentPlatform();
+        if (platform) {
+            formData.append('mobile_platform', platform);
+        }
 
         try {
             const tokenMeta = document.querySelector('meta[name="csrf-token"]');

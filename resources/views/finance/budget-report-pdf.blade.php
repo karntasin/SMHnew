@@ -42,16 +42,13 @@
         $money = $formatBaht;
     @endphp
 
-    <h1>งานงบประมาณ — ค่ารักษาพยาบาลตามปีงบประมาณ {{ $fiscalYear }}</h1>
-    <div class="meta">
-        {{ $startDateLabel }} ถึง {{ $endDateLabel }}
-        &nbsp;|&nbsp; ออกรายงาน {{ $generatedAt }}
-        @if (!empty($appName))
-            &nbsp;|&nbsp; {{ $appName }}
-        @endif
-        <br>
-        แหล่งข้อมูล: vn_stat (ผู้ป่วยนอก) และ an_stat (ผู้ป่วยใน) ตามปีงบประมาณ · สอดคล้องกับรายงานสรุปมูลค่ารักษาพยาบาล
-    </div>
+    @include('partials.pdf-hospital-header', [
+        'title' => 'งานงบประมาณ — ค่ารักษาพยาบาลตามปีงบประมาณ '.$fiscalYear,
+        'accentColor' => '#0f766e',
+        'subtitle' => e($startDateLabel).' ถึง '.e($endDateLabel).' &nbsp;|&nbsp; ออกรายงาน '.e($generatedAt)
+            .(!empty($appName) ? ' &nbsp;|&nbsp; '.e($appName) : '')
+            .'<br>แหล่งข้อมูล: vn_stat (ผู้ป่วยนอก) และ an_stat (ผู้ป่วยใน) ตามปีงบประมาณ · สอดคล้องกับรายงานสรุปมูลค่ารักษาพยาบาล',
+    ])
 
     <table class="kpi-row">
         <tr>

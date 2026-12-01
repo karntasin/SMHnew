@@ -354,6 +354,8 @@ class DepartmentDataService
             'forms' => [],
             'items' => [],
             'groups' => [],
+            'service_fees' => [],
+            'payment_status' => [],
             'departments' => [],
             'regiments' => [],
             'personnel' => [],
@@ -415,9 +417,18 @@ class DepartmentDataService
             }
 
             if ($source === 'xray') {
+                $summary = $this->buildXraySummary($conn, $startDate, $endDate);
+                $serviceFees = $this->buildXrayServiceFees($conn, $startDate, $endDate);
+                if (! empty($serviceFees)) {
+                    $summary['fee_items_count'] = count($serviceFees);
+                }
+
                 return array_merge($empty, [
-                    'summary' => $this->buildXraySummary($conn, $startDate, $endDate),
+                    'summary' => $summary,
                     'trend' => $this->buildXrayTrend($conn, $startDate, $endDate),
+                    'service_fees' => $serviceFees,
+                    'payment_status' => $this->buildXrayPaymentStatus($conn, $startDate, $endDate),
+                    'rights' => $this->buildXrayRights($conn, $startDate, $endDate),
                     'items' => $this->buildXrayItems($conn, $startDate, $endDate),
                     'groups' => $this->buildXrayGroups($conn, $startDate, $endDate),
                     'departments' => $this->buildXrayDepartments($conn, $startDate, $endDate),
@@ -506,6 +517,13 @@ class DepartmentDataService
             $base['pending'] = 0;
             $base['read_film'] = 0;
             $base['avg_tat_minutes'] = 0.0;
+            $base['opd_revenue'] = 0.0;
+            $base['ipd_revenue'] = 0.0;
+            $base['xray_report_revenue'] = 0.0;
+            $base['direct_charge_revenue'] = 0.0;
+            $base['total_qty'] = 0;
+            $base['fee_items_count'] = 0;
+            $base['fee_orders'] = 0;
         }
 
         if ($source === 'checkup') {
@@ -1499,6 +1517,8 @@ class DepartmentDataService
     {
         $summary = $this->emptySummary('xray');
         $hasReport = $this->hosxpTableExists($conn, 'xray_report');
+        $hasOpitemrece = $this->hosxpTableExists($conn, 'opitemrece');
+        $visitCount = 0;
 
         try {
             $head = $conn->table('xray_head')
@@ -1509,10 +1529,11 @@ class DepartmentDataService
                 ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(department,'')) = 'OPD' THEN 1 ELSE 0 END) as opd")
                 ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(department,'')) = 'IPD' THEN 1 ELSE 0 END) as ipd")
                 ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(confirm_report,'')) = 'Y' THEN 1 ELSE 0 END) as confirmed")
-                ->selectRaw('COALESCE(SUM(total_price), 0) as revenue')
+                ->selectRaw('COALESCE(SUM(COALESCE(xray_price, total_price)), 0) as revenue')
                 ->first();
 
             $orders = (int) ($head->orders ?? 0);
+            $visitCount = (int) ($head->visits ?? 0);
             $summary['orders'] = $orders;
             $summary['visits'] = $orders;
             $summary['patients'] = (int) ($head->patients ?? 0);
@@ -1532,6 +1553,7 @@ class DepartmentDataService
                     ->whereBetween('request_date', [$start, $end])
                     ->selectRaw('COUNT(*) as exams')
                     ->selectRaw('COUNT(DISTINCT hn) as patients')
+                    ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(vn, \'\'), an)) as visits')
                     ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(confirm,'')) = 'Y' THEN 1 ELSE 0 END) as confirmed")
                     ->selectRaw("SUM(CASE WHEN UPPER(COALESCE(confirm_read_film,'')) = 'Y' THEN 1 ELSE 0 END) as read_film")
                     ->first();
@@ -1539,6 +1561,9 @@ class DepartmentDataService
                 $exams = (int) ($report->exams ?? 0);
                 $summary['exams'] = $exams;
                 $summary['visits'] = $exams;
+                if (($report->visits ?? 0) > 0) {
+                    $visitCount = (int) $report->visits;
+                }
                 if (($report->patients ?? 0) > 0) {
                     $summary['patients'] = (int) $report->patients;
                 }
@@ -1568,6 +1593,52 @@ class DepartmentDataService
                 $summary['avg_tat_minutes'] = round((float) ($tat->avg_tat ?? 0), 1);
             } catch (Throwable) {
                 // ignore
+            }
+        }
+
+        if ($hasOpitemrece) {
+            try {
+                $opi = $conn->table('opitemrece')
+                    ->where('income', '08')
+                    ->whereBetween('vstdate', [$start, $end])
+                    ->selectRaw('COUNT(*) as fee_orders')
+                    ->selectRaw('COUNT(DISTINCT icode) as fee_items_count')
+                    ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(vn, \'\'), an)) as fee_visits')
+                    ->selectRaw('COALESCE(SUM(COALESCE(qty, 0)), 0) as total_qty')
+                    ->selectRaw('COALESCE(SUM(COALESCE(sum_price, 0)), 0) as revenue')
+                    ->selectRaw("COALESCE(SUM(CASE WHEN an IS NULL OR an = '' THEN COALESCE(sum_price, 0) ELSE 0 END), 0) as opd_revenue")
+                    ->selectRaw("COALESCE(SUM(CASE WHEN an IS NOT NULL AND an <> '' THEN COALESCE(sum_price, 0) ELSE 0 END), 0) as ipd_revenue")
+                    ->first();
+
+                $opiRevenue = round((float) ($opi->revenue ?? 0), 2);
+                $summary['fee_orders'] = (int) ($opi->fee_orders ?? 0);
+                $summary['fee_items_count'] = (int) ($opi->fee_items_count ?? 0);
+                $summary['total_qty'] = (int) ($opi->total_qty ?? 0);
+                $summary['revenue'] = $opiRevenue;
+                $summary['opd_revenue'] = round((float) ($opi->opd_revenue ?? 0), 2);
+                $summary['ipd_revenue'] = round((float) ($opi->ipd_revenue ?? 0), 2);
+
+                $denom = max($visitCount, (int) ($opi->fee_visits ?? 0), $summary['orders']);
+                $summary['avg_revenue'] = $denom > 0 ? round($opiRevenue / $denom, 2) : 0.0;
+
+                if ($hasReport && $this->hosxpColumnExists($conn, 'xray_report', 'opitemrece_guid')) {
+                    $linked = $conn->selectOne(
+                        "SELECT COALESCE(SUM(COALESCE(o.sum_price, 0)), 0) as linked_revenue
+                        FROM opitemrece o
+                        WHERE o.income = '08'
+                          AND o.vstdate BETWEEN ? AND ?
+                          AND EXISTS (
+                              SELECT 1 FROM xray_report xr
+                              WHERE xr.opitemrece_guid = o.hos_guid
+                          )",
+                        [$start, $end]
+                    );
+                    $linkedRev = round((float) ($linked->linked_revenue ?? 0), 2);
+                    $summary['xray_report_revenue'] = $linkedRev;
+                    $summary['direct_charge_revenue'] = round(max(0, $opiRevenue - $linkedRev), 2);
+                }
+            } catch (Throwable $e) {
+                Log::warning('DepartmentData xray opitemrece summary failed: '.$e->getMessage());
             }
         }
 
@@ -1621,25 +1692,293 @@ class DepartmentDataService
             return [];
         }
 
-        return $rows->map(fn ($row) => [
-            'date' => (string) $row->d,
-            'label' => $this->thaiShortDate((string) $row->d),
-            'visits' => (int) $row->visits,
-            'patients' => (int) $row->patients,
-        ])->values()->all();
+        $revByDate = [];
+        if ($this->hosxpTableExists($conn, 'opitemrece')) {
+            try {
+                $revRows = $conn->table('opitemrece')
+                    ->where('income', '08')
+                    ->whereBetween('vstdate', [$start, $end])
+                    ->selectRaw('vstdate as d')
+                    ->selectRaw('COALESCE(SUM(COALESCE(sum_price, 0)), 0) as revenue')
+                    ->groupBy('vstdate')
+                    ->get();
+
+                foreach ($revRows as $r) {
+                    $revByDate[(string) $r->d] = round((float) $r->revenue, 2);
+                }
+            } catch (Throwable) {
+                // ignore
+            }
+        }
+
+        $byDate = [];
+        foreach ($rows as $row) {
+            $d = (string) $row->d;
+            $byDate[$d] = [
+                'date' => $d,
+                'label' => $this->thaiShortDate($d),
+                'visits' => (int) $row->visits,
+                'patients' => (int) $row->patients,
+                'revenue' => $revByDate[$d] ?? 0.0,
+            ];
+        }
+
+        foreach ($revByDate as $d => $rev) {
+            if (! isset($byDate[$d])) {
+                $byDate[$d] = [
+                    'date' => $d,
+                    'label' => $this->thaiShortDate($d),
+                    'visits' => 0,
+                    'patients' => 0,
+                    'revenue' => $rev,
+                ];
+            }
+        }
+
+        ksort($byDate);
+
+        return array_values($byDate);
+    }
+
+    /**
+     * รายละเอียดค่าบริการทางรังสีวิทยาแยกตามรายการค่าใช้จ่าย (opitemrece income='08').
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildXrayServiceFees($conn, string $start, string $end): array
+    {
+        if (! $this->hosxpTableExists($conn, 'opitemrece')) {
+            return [];
+        }
+
+        try {
+            $hasNondrug = $this->hosxpTableExists($conn, 'nondrugitems');
+            $hasXrayMap = $this->hosxpTableExists($conn, 'xray_report')
+                && $this->hosxpTableExists($conn, 'xray_items')
+                && $this->hosxpColumnExists($conn, 'xray_report', 'opitemrece_guid');
+
+            $query = $conn->table('opitemrece as o')
+                ->where('o.income', '08')
+                ->whereBetween('o.vstdate', [$start, $end]);
+
+            if ($hasXrayMap) {
+                // บางรายการตรวจใน xray_items (เช่น 3006059 Portable X-ray / billcode 41004)
+                // อาจถูกบันทึก icode กลางใน opitemrece (เช่น 3001377) จึงใช้ icode จาก xray_items แทนเมื่อผูก opitemrece_guid
+                $xmapSub = $conn->table('xray_report as xr')
+                    ->join('xray_items as xi', 'xi.xray_items_code', '=', 'xr.xray_items_code')
+                    ->whereNotNull('xr.opitemrece_guid')
+                    ->where('xr.opitemrece_guid', '<>', '')
+                    ->whereRaw('xr.request_date BETWEEN DATE_SUB(?, INTERVAL 30 DAY) AND DATE_ADD(?, INTERVAL 7 DAY)', [$start, $end])
+                    ->selectRaw("xr.opitemrece_guid, MIN(NULLIF(TRIM(xi.icode), '')) as item_icode")
+                    ->groupBy('xr.opitemrece_guid');
+                $query->leftJoinSub($xmapSub, 'xmap', 'xmap.opitemrece_guid', '=', 'o.hos_guid');
+                $icodeExpr = "COALESCE(NULLIF(TRIM(xmap.item_icode), ''), NULLIF(TRIM(o.icode), ''), '-')";
+                $joinIcodeExpr = "COALESCE(NULLIF(TRIM(xmap.item_icode), ''), NULLIF(TRIM(o.icode), ''))";
+            } else {
+                $icodeExpr = "COALESCE(NULLIF(TRIM(o.icode), ''), '-')";
+                $joinIcodeExpr = "NULLIF(TRIM(o.icode), '')";
+            }
+
+            if ($hasNondrug) {
+                $query->leftJoin('nondrugitems as nd', 'nd.icode', '=', \Illuminate\Support\Facades\DB::raw($joinIcodeExpr));
+            }
+
+            $rows = $query
+                ->selectRaw("{$icodeExpr} as code")
+                ->selectRaw($hasNondrug
+                    ? "COALESCE(NULLIF(TRIM(nd.name), ''), {$icodeExpr}, 'ไม่ระบุรายการ') as name"
+                    : "COALESCE({$icodeExpr}, 'ไม่ระบุรายการ') as name")
+                ->selectRaw($hasNondrug ? "COALESCE(NULLIF(TRIM(nd.unit), ''), 'ครั้ง') as unit" : "'ครั้ง' as unit")
+                ->selectRaw($hasNondrug ? "COALESCE(NULLIF(TRIM(nd.billcode), ''), '') as billcode" : "'' as billcode")
+                ->selectRaw($hasNondrug ? 'COALESCE(MAX(nd.price), 0) as master_price' : '0 as master_price')
+                ->selectRaw('COUNT(*) as orders')
+                ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(o.vn, \'\'), o.an)) as visits')
+                ->selectRaw('COALESCE(SUM(COALESCE(o.qty, 0)), 0) as qty')
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NULL OR o.an = '' THEN COALESCE(o.qty, 0) ELSE 0 END), 0) as opd_qty")
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NOT NULL AND o.an <> '' THEN COALESCE(o.qty, 0) ELSE 0 END), 0) as ipd_qty")
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NULL OR o.an = '' THEN COALESCE(o.sum_price, 0) ELSE 0 END), 0) as opd_revenue")
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NOT NULL AND o.an <> '' THEN COALESCE(o.sum_price, 0) ELSE 0 END), 0) as ipd_revenue")
+                ->selectRaw('COALESCE(SUM(COALESCE(o.sum_price, 0)), 0) as revenue')
+                ->groupByRaw("{$icodeExpr}".($hasNondrug
+                    ? ", COALESCE(NULLIF(TRIM(nd.name), ''), {$icodeExpr}, 'ไม่ระบุรายการ'), COALESCE(NULLIF(TRIM(nd.unit), ''), 'ครั้ง'), COALESCE(NULLIF(TRIM(nd.billcode), ''), '')"
+                    : ''))
+                ->orderByDesc('revenue')
+                ->orderByDesc('qty')
+                ->get();
+
+            $grandTotal = (float) $rows->sum(fn ($r) => (float) ($r->revenue ?? 0));
+
+            return $rows->map(function ($row) use ($grandTotal) {
+                $qty = (int) ($row->qty ?? 0);
+                $rev = round((float) ($row->revenue ?? 0), 2);
+                $unitPrice = $qty > 0 ? round($rev / $qty, 2) : round((float) ($row->master_price ?? 0), 2);
+
+                return [
+                    'code' => (string) $row->code,
+                    'name' => (string) $row->name,
+                    'unit' => (string) $row->unit,
+                    'billcode' => (string) $row->billcode,
+                    'orders' => (int) ($row->orders ?? 0),
+                    'visits' => (int) ($row->visits ?? 0),
+                    'qty' => $qty,
+                    'opd_qty' => (int) ($row->opd_qty ?? 0),
+                    'ipd_qty' => (int) ($row->ipd_qty ?? 0),
+                    'unit_price' => $unitPrice,
+                    'master_price' => round((float) ($row->master_price ?? 0), 2),
+                    'opd_revenue' => round((float) ($row->opd_revenue ?? 0), 2),
+                    'ipd_revenue' => round((float) ($row->ipd_revenue ?? 0), 2),
+                    'revenue' => $rev,
+                    'share_pct' => $grandTotal > 0 ? round(($rev / $grandTotal) * 100, 1) : 0.0,
+                ];
+            })->values()->all();
+        } catch (Throwable $e) {
+            Log::warning('DepartmentData xray service fees failed: '.$e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * สรุปค่าบริการรังสีแยกตามสถานะการชำระเงิน/ลูกหนี้ (paidst).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildXrayPaymentStatus($conn, string $start, string $end): array
+    {
+        if (! $this->hosxpTableExists($conn, 'opitemrece')) {
+            return [];
+        }
+
+        try {
+            $hasPaidst = $this->hosxpTableExists($conn, 'paidst');
+            $query = $conn->table('opitemrece as o')
+                ->where('o.income', '08')
+                ->whereBetween('o.vstdate', [$start, $end]);
+
+            if ($hasPaidst) {
+                $query->leftJoin('paidst as ps', 'ps.paidst', '=', 'o.paidst');
+            }
+
+            $rows = $query
+                ->selectRaw("COALESCE(NULLIF(TRIM(o.paidst), ''), '-') as code")
+                ->selectRaw($hasPaidst
+                    ? "COALESCE(NULLIF(TRIM(ps.name), ''), NULLIF(TRIM(o.paidst), ''), 'ไม่ระบุสถานะ') as name"
+                    : "COALESCE(NULLIF(TRIM(o.paidst), ''), 'ไม่ระบุสถานะ') as name")
+                ->selectRaw('COUNT(*) as orders')
+                ->selectRaw('COALESCE(SUM(COALESCE(o.qty, 0)), 0) as qty')
+                ->selectRaw('COALESCE(SUM(COALESCE(o.sum_price, 0)), 0) as revenue')
+                ->groupByRaw("COALESCE(NULLIF(TRIM(o.paidst), ''), '-')".($hasPaidst
+                    ? ", COALESCE(NULLIF(TRIM(ps.name), ''), NULLIF(TRIM(o.paidst), ''), 'ไม่ระบุสถานะ')"
+                    : ''))
+                ->orderByDesc('revenue')
+                ->get();
+
+            $grandTotal = (float) $rows->sum(fn ($r) => (float) ($r->revenue ?? 0));
+
+            return $rows->map(function ($row) use ($grandTotal) {
+                $rev = round((float) ($row->revenue ?? 0), 2);
+
+                return [
+                    'code' => (string) $row->code,
+                    'name' => (string) $row->name,
+                    'total' => (int) ($row->orders ?? 0),
+                    'qty' => (int) ($row->qty ?? 0),
+                    'revenue' => $rev,
+                    'share_pct' => $grandTotal > 0 ? round(($rev / $grandTotal) * 100, 1) : 0.0,
+                ];
+            })->values()->all();
+        } catch (Throwable $e) {
+            Log::warning('DepartmentData xray payment status failed: '.$e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * สรุปค่าบริการรังสีแยกตามสิทธิการรักษา (pttype).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildXrayRights($conn, string $start, string $end): array
+    {
+        if (! $this->hosxpTableExists($conn, 'opitemrece')) {
+            return [];
+        }
+
+        try {
+            $hasPttype = $this->hosxpTableExists($conn, 'pttype');
+            $query = $conn->table('opitemrece as o')
+                ->where('o.income', '08')
+                ->whereBetween('o.vstdate', [$start, $end]);
+
+            if ($hasPttype) {
+                $query->leftJoin('pttype as pt', 'pt.pttype', '=', 'o.pttype');
+            }
+
+            $rows = $query
+                ->selectRaw("COALESCE(NULLIF(TRIM(o.pttype), ''), '-') as code")
+                ->selectRaw($hasPttype
+                    ? "COALESCE(NULLIF(TRIM(pt.name), ''), NULLIF(TRIM(o.pttype), ''), 'ไม่ระบุสิทธิ') as name"
+                    : "COALESCE(NULLIF(TRIM(o.pttype), ''), 'ไม่ระบุสิทธิ') as name")
+                ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(o.vn, \'\'), o.an)) as visits')
+                ->selectRaw('COUNT(*) as orders')
+                ->selectRaw('COALESCE(SUM(COALESCE(o.qty, 0)), 0) as qty')
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NULL OR o.an = '' THEN COALESCE(o.sum_price, 0) ELSE 0 END), 0) as opd_revenue")
+                ->selectRaw("COALESCE(SUM(CASE WHEN o.an IS NOT NULL AND o.an <> '' THEN COALESCE(o.sum_price, 0) ELSE 0 END), 0) as ipd_revenue")
+                ->selectRaw('COALESCE(SUM(COALESCE(o.sum_price, 0)), 0) as revenue')
+                ->groupByRaw("COALESCE(NULLIF(TRIM(o.pttype), ''), '-')".($hasPttype
+                    ? ", COALESCE(NULLIF(TRIM(pt.name), ''), NULLIF(TRIM(o.pttype), ''), 'ไม่ระบุสิทธิ')"
+                    : ''))
+                ->orderByDesc('revenue')
+                ->orderByDesc('visits')
+                ->get();
+
+            $grandTotal = (float) $rows->sum(fn ($r) => (float) ($r->revenue ?? 0));
+
+            return $rows->map(function ($row) use ($grandTotal) {
+                $rev = round((float) ($row->revenue ?? 0), 2);
+
+                return [
+                    'code' => (string) $row->code,
+                    'name' => (string) $row->name,
+                    'visits' => (int) ($row->visits ?? 0),
+                    'orders' => (int) ($row->orders ?? 0),
+                    'qty' => (int) ($row->qty ?? 0),
+                    'opd_revenue' => round((float) ($row->opd_revenue ?? 0), 2),
+                    'ipd_revenue' => round((float) ($row->ipd_revenue ?? 0), 2),
+                    'revenue' => $rev,
+                    'share_pct' => $grandTotal > 0 ? round(($rev / $grandTotal) * 100, 1) : 0.0,
+                ];
+            })->values()->all();
+        } catch (Throwable $e) {
+            Log::warning('DepartmentData xray rights failed: '.$e->getMessage());
+
+            return [];
+        }
     }
 
     private function buildXrayItems($conn, string $start, string $end): array
     {
         try {
             if ($this->hosxpTableExists($conn, 'xray_report')) {
-                return $conn->table('xray_report as xr')
-                    ->leftJoin('xray_items as xi', 'xi.xray_items_code', '=', 'xr.xray_items_code')
+                $hasOpi = $this->hosxpTableExists($conn, 'opitemrece') && $this->hosxpColumnExists($conn, 'xray_report', 'opitemrece_guid');
+                $query = $conn->table('xray_report as xr')
+                    ->leftJoin('xray_items as xi', 'xi.xray_items_code', '=', 'xr.xray_items_code');
+
+                if ($hasOpi) {
+                    $query->leftJoin('opitemrece as opi', 'opi.hos_guid', '=', 'xr.opitemrece_guid');
+                }
+
+                $revExpr = $hasOpi
+                    ? 'COALESCE(SUM(COALESCE(opi.sum_price, NULLIF(xr.service_price, 0), xi.service_price, 0)), 0)'
+                    : 'COALESCE(SUM(COALESCE(NULLIF(xr.service_price, 0), xi.service_price, 0)), 0)';
+
+                return $query
                     ->whereBetween('xr.request_date', [$start, $end])
                     ->selectRaw("COALESCE(NULLIF(xr.xray_items_code, ''), '-') as code")
                     ->selectRaw("COALESCE(NULLIF(xi.xray_items_name, ''), NULLIF(xr.xray_items_code, ''), '-') as name")
                     ->selectRaw('COUNT(*) as total')
-                    ->selectRaw('COALESCE(SUM(COALESCE(xr.service_price, xi.service_price)), 0) as revenue')
+                    ->selectRaw("{$revExpr} as revenue")
                     ->groupByRaw("COALESCE(NULLIF(xr.xray_items_code, ''), '-'), COALESCE(NULLIF(xi.xray_items_name, ''), NULLIF(xr.xray_items_code, ''), '-')")
                     ->orderByDesc('total')
                     ->limit(15)
@@ -1657,7 +1996,7 @@ class DepartmentDataService
                 ->selectRaw("COALESCE(NULLIF(xray_list, ''), 'ไม่ระบุ') as name")
                 ->selectRaw("'list' as code")
                 ->selectRaw('COUNT(*) as total')
-                ->selectRaw('COALESCE(SUM(total_price), 0) as revenue')
+                ->selectRaw('COALESCE(SUM(COALESCE(xray_price, total_price)), 0) as revenue')
                 ->groupByRaw("COALESCE(NULLIF(xray_list, ''), 'ไม่ระบุ')")
                 ->orderByDesc('total')
                 ->limit(15)
@@ -1680,12 +2019,24 @@ class DepartmentDataService
                 return [];
             }
 
-            return $conn->table('xray_report as xr')
+            $hasOpi = $this->hosxpTableExists($conn, 'opitemrece') && $this->hosxpColumnExists($conn, 'xray_report', 'opitemrece_guid');
+            $query = $conn->table('xray_report as xr')
                 ->leftJoin('xray_items as xi', 'xi.xray_items_code', '=', 'xr.xray_items_code')
-                ->leftJoin('xray_items_group as g', 'g.xray_items_group', '=', 'xi.xray_items_group')
+                ->leftJoin('xray_items_group as g', 'g.xray_items_group', '=', 'xi.xray_items_group');
+
+            if ($hasOpi) {
+                $query->leftJoin('opitemrece as opi', 'opi.hos_guid', '=', 'xr.opitemrece_guid');
+            }
+
+            $revExpr = $hasOpi
+                ? 'COALESCE(SUM(COALESCE(opi.sum_price, NULLIF(xr.service_price, 0), xi.service_price, 0)), 0)'
+                : 'COALESCE(SUM(COALESCE(NULLIF(xr.service_price, 0), xi.service_price, 0)), 0)';
+
+            return $query
                 ->whereBetween('xr.request_date', [$start, $end])
                 ->selectRaw("COALESCE(NULLIF(g.name, ''), NULLIF(xi.xray_items_group, ''), 'ไม่ระบุ') as name")
                 ->selectRaw('COUNT(*) as total')
+                ->selectRaw("{$revExpr} as revenue")
                 ->groupByRaw("COALESCE(NULLIF(g.name, ''), NULLIF(xi.xray_items_group, ''), 'ไม่ระบุ')")
                 ->orderByDesc('total')
                 ->limit(12)
@@ -1694,6 +2045,7 @@ class DepartmentDataService
                     'code' => (string) $row->name,
                     'name' => (string) $row->name,
                     'total' => (int) $row->total,
+                    'revenue' => round((float) $row->revenue, 2),
                 ])->values()->all();
         } catch (Throwable) {
             return [];

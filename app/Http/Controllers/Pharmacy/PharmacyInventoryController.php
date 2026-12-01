@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Pharmacy;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pharmacy\Concerns\ResolvesPharmacyCatalog;
+use App\Models\Department;
 use App\Models\Pharmacy\PharmacyDispenseSync;
 use App\Models\Pharmacy\PharmacyItem;
 use App\Models\Pharmacy\PharmacyItemBarcode;
@@ -13,14 +14,17 @@ use App\Models\Pharmacy\PharmacyPackagingType;
 use App\Models\Pharmacy\PharmacySetting;
 use App\Models\Pharmacy\PharmacyStockBalance;
 use App\Models\Pharmacy\PharmacyStockMovement;
+use App\Models\Pharmacy\PharmacyStockMovementLog;
 use App\Services\Pharmacy\PharmacyDispenseSyncService;
 use App\Services\Pharmacy\PharmacyInventoryService;
 use App\Support\PiiMask;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -670,7 +674,16 @@ class PharmacyInventoryController extends Controller
                     'item_type_label' => $item->itemTypeLabel(),
                     'base_unit' => $item->baseUnitName(),
                 ],
-                'units' => $item->units()->where('is_active', true)->get()->map(fn ($unit) => [
+                'units' => $item->units()->where('is_active', true)->get()->sort(function ($a, $b) use ($item) {
+                    if ((float) $a->factor_to_base !== (float) $b->factor_to_base) {
+                        return (float) $a->factor_to_base <=> (float) $b->factor_to_base;
+                    }
+                    $aIsBase = $a->name === $item->baseUnitName();
+                    $bIsBase = $b->name === $item->baseUnitName();
+                    if ($aIsBase && ! $bIsBase) return -1;
+                    if (! $aIsBase && $bIsBase) return 1;
+                    return $a->id <=> $b->id;
+                })->values()->map(fn ($unit) => [
                     'id' => $unit->id, 'name' => $unit->name,
                     'factor_to_base' => (float) $unit->factor_to_base,
                     'contains_qty' => (float) $unit->contains_qty,
@@ -968,6 +981,7 @@ class PharmacyInventoryController extends Controller
                 $rows[] = [
                     'id' => $m->id,
                     'date' => $m->created_at->format('Y-m-d H:i'),
+                    'raw_date' => $m->created_at->format('Y-m-d\TH:i'),
                     'type' => $m->type,
                     'type_label' => $typeLabel,
                     'document_no' => $m->lot?->lot_no ? 'Lot: ' . $m->lot->lot_no : ($m->reference_id ? '#' . $m->reference_id : '—'),
@@ -975,6 +989,7 @@ class PharmacyInventoryController extends Controller
                     'expires_at' => $m->lot?->expires_at,
                     'in_qty' => $inQty,
                     'out_qty' => $outQty,
+                    'raw_qty' => (float) $m->qty,
                     'balance' => $running,
                     'unit' => $item->baseUnitName(),
                     'package_info' => $m->transaction_qty && $m->transactionUnit
@@ -990,6 +1005,30 @@ class PharmacyInventoryController extends Controller
                 ->where('item_id', $item->id)
                 ->when($locationId, fn ($q) => $q->where('location_id', $locationId))
                 ->sum('qty_on_hand');
+
+            $auditLogs = PharmacyStockMovementLog::query()
+                ->with(['user:id,name', 'restoredByUser:id,name', 'location:id,name'])
+                ->where('item_id', $item->id)
+                ->when($locationId, fn ($q) => $q->where(fn ($sub) => $sub->where('location_id', $locationId)->orWhereNull('location_id')))
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get()
+                ->map(fn (PharmacyStockMovementLog $log) => [
+                    'id' => $log->id,
+                    'movement_id' => $log->movement_id,
+                    'action' => $log->action,
+                    'old_values' => $log->old_values,
+                    'new_values' => $log->new_values,
+                    'stock_synced' => (bool) $log->stock_synced,
+                    'stock_delta' => (float) $log->stock_delta,
+                    'reason' => $log->reason,
+                    'location_name' => $log->location?->name,
+                    'user_name' => $log->user?->name ?? 'ระบบ',
+                    'created_at' => $log->created_at?->format('Y-m-d H:i:s'),
+                    'restored_at' => $log->restored_at?->format('Y-m-d H:i:s'),
+                    'restored_by_name' => $log->restoredByUser?->name,
+                    'restored_from_log_id' => $log->restored_from_log_id,
+                ]);
 
             $cardData = [
                 'item' => [
@@ -1022,6 +1061,7 @@ class PharmacyInventoryController extends Controller
                 'ending_balance' => round($running, 2),
                 'current_stock' => $currentStock,
                 'movements' => $rows,
+                'audit_logs' => $auditLogs,
             ];
         }
 
@@ -1036,6 +1076,282 @@ class PharmacyInventoryController extends Controller
             ],
             'cardData' => $cardData,
         ]);
+    }
+
+    /**
+     * แก้ไขรายการเคลื่อนไหวในบัตรคุมยา พร้อมบันทึก Audit Log เพื่อกู้คืนได้
+     */
+    public function updateStockCardMovement(Request $request, int $movement): RedirectResponse
+    {
+        $validated = $request->validate([
+            'moved_at' => ['required', 'date'],
+            'qty' => ['required', 'numeric', 'min:0'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'reason' => ['required', 'string', 'max:500'],
+            'sync_stock' => ['nullable', 'boolean'],
+        ]);
+
+        $syncStock = $request->boolean('sync_stock', true);
+
+        try {
+            DB::transaction(function () use ($movement, $validated, $syncStock) {
+                $record = PharmacyStockMovement::query()->lockForUpdate()->findOrFail($movement);
+                $oldValues = $this->snapshotMovement($record);
+                $impact = $this->resolveMovementImpact($record);
+
+                $oldQty = (float) $record->qty;
+                $newQty = round((float) $validated['qty'], 2);
+                $signedDelta = round(($newQty - $oldQty) * $impact['sign'], 2);
+
+                if ($syncStock && abs($signedDelta) > 0.0001 && $impact['location_id']) {
+                    $this->applyStockDelta($record->item_id, $impact['location_id'], $record->lot_id, $signedDelta);
+                }
+
+                $record->timestamps = false;
+                $record->qty = $newQty;
+                $record->note = $validated['note'] ?? null;
+                $record->created_at = Carbon::parse($validated['moved_at']);
+                $record->updated_at = now();
+                $record->save();
+
+                PharmacyStockMovementLog::query()->create([
+                    'movement_id' => $record->id,
+                    'item_id' => $record->item_id,
+                    'location_id' => $impact['location_id'],
+                    'action' => 'update',
+                    'old_values' => $oldValues,
+                    'new_values' => $this->snapshotMovement($record),
+                    'stock_synced' => $syncStock,
+                    'stock_delta' => $syncStock ? $signedDelta : 0,
+                    'reason' => trim($validated['reason']),
+                    'user_id' => Auth::id(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['stock' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'แก้ไขข้อมูลบัตรคุมยาและบันทึก Log เรียบร้อยแล้ว');
+    }
+
+    /**
+     * ลบรายการเคลื่อนไหวในบัตรคุมยา พร้อมบันทึก Audit Log เพื่อกู้คืนได้
+     */
+    public function destroyStockCardMovement(Request $request, int $movement): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'sync_stock' => ['nullable', 'boolean'],
+        ]);
+
+        $syncStock = $request->boolean('sync_stock', true);
+
+        try {
+            DB::transaction(function () use ($movement, $validated, $syncStock) {
+                $record = PharmacyStockMovement::query()->lockForUpdate()->findOrFail($movement);
+                $oldValues = $this->snapshotMovement($record);
+                $impact = $this->resolveMovementImpact($record);
+
+                // Removing an IN movement reduces stock (-qty); removing an OUT movement adds stock (+qty)
+                $signedDelta = round(-1 * (float) $record->qty * $impact['sign'], 2);
+
+                if ($syncStock && abs($signedDelta) > 0.0001 && $impact['location_id']) {
+                    $this->applyStockDelta($record->item_id, $impact['location_id'], $record->lot_id, $signedDelta);
+                }
+
+                PharmacyStockMovementLog::query()->create([
+                    'movement_id' => $record->id,
+                    'item_id' => $record->item_id,
+                    'location_id' => $impact['location_id'],
+                    'action' => 'delete',
+                    'old_values' => $oldValues,
+                    'new_values' => null,
+                    'stock_synced' => $syncStock,
+                    'stock_delta' => $syncStock ? $signedDelta : 0,
+                    'reason' => trim($validated['reason']),
+                    'user_id' => Auth::id(),
+                ]);
+
+                $record->delete();
+            });
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['stock' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'ลบรายการในบัตรคุมยาและบันทึก Log เรียบร้อยแล้ว');
+    }
+
+    /**
+     * กู้คืนข้อมูลรายการเคลื่อนไหวจาก Audit Log กลับสู่ค่าเดิม
+     */
+    public function restoreStockCardMovementLog(Request $request, int $log): RedirectResponse
+    {
+        try {
+            DB::transaction(function () use ($log) {
+                $logRecord = PharmacyStockMovementLog::query()->lockForUpdate()->findOrFail($log);
+
+                if ($logRecord->restored_at !== null) {
+                    throw new \RuntimeException('รายการ Log นี้ถูกกู้คืนไปแล้ว');
+                }
+                if (! in_array($logRecord->action, ['update', 'delete'], true)) {
+                    throw new \RuntimeException('ไม่สามารถกู้คืนรายการประเภทนี้ได้');
+                }
+
+                $oldValues = $logRecord->old_values ?? [];
+                $reverseDelta = $logRecord->stock_synced ? round(-1 * (float) $logRecord->stock_delta, 2) : 0.0;
+
+                if (abs($reverseDelta) > 0.0001 && $logRecord->location_id) {
+                    $lotId = isset($oldValues['lot_id']) ? (int) $oldValues['lot_id'] : null;
+                    $this->applyStockDelta($logRecord->item_id, $logRecord->location_id, $lotId, $reverseDelta);
+                }
+
+                $restoredMovementId = $logRecord->movement_id;
+                $currentSnapshot = null;
+
+                if ($logRecord->action === 'update') {
+                    $movement = PharmacyStockMovement::query()->lockForUpdate()->find($logRecord->movement_id);
+                    if (! $movement) {
+                        throw new \RuntimeException('ไม่พบรายการเคลื่อนไหวเดิมในระบบ (อาจถูกลบไปแล้ว)');
+                    }
+                    $currentSnapshot = $this->snapshotMovement($movement);
+                    $movement->timestamps = false;
+                    $movement->qty = (float) ($oldValues['qty'] ?? $movement->qty);
+                    $movement->note = $oldValues['note'] ?? null;
+                    if (! empty($oldValues['created_at'])) {
+                        $movement->created_at = Carbon::parse($oldValues['created_at']);
+                    }
+                    $movement->updated_at = now();
+                    $movement->save();
+                } else {
+                    // Recreate deleted movement preserving original created_at
+                    $movement = new PharmacyStockMovement();
+                    $movement->timestamps = false;
+                    $movement->forceFill([
+                        'type' => $oldValues['type'] ?? 'adjust',
+                        'item_id' => $oldValues['item_id'] ?? $logRecord->item_id,
+                        'lot_id' => $oldValues['lot_id'] ?? null,
+                        'transaction_unit_id' => $oldValues['transaction_unit_id'] ?? null,
+                        'transaction_qty' => $oldValues['transaction_qty'] ?? null,
+                        'unit_factor' => $oldValues['unit_factor'] ?? null,
+                        'from_location_id' => $oldValues['from_location_id'] ?? null,
+                        'to_location_id' => $oldValues['to_location_id'] ?? null,
+                        'qty' => (float) ($oldValues['qty'] ?? 0),
+                        'balance_after' => $oldValues['balance_after'] ?? null,
+                        'reference_type' => $oldValues['reference_type'] ?? null,
+                        'reference_id' => $oldValues['reference_id'] ?? null,
+                        'hn' => $oldValues['hn'] ?? null,
+                        'vn' => $oldValues['vn'] ?? null,
+                        'vstdate' => $oldValues['vstdate'] ?? null,
+                        'user_id' => $oldValues['user_id'] ?? Auth::id(),
+                        'note' => $oldValues['note'] ?? null,
+                        'created_at' => ! empty($oldValues['created_at']) ? Carbon::parse($oldValues['created_at']) : now(),
+                        'updated_at' => now(),
+                    ]);
+                    $movement->save();
+                    $restoredMovementId = $movement->id;
+                }
+
+                $logRecord->restored_at = now();
+                $logRecord->restored_by = Auth::id();
+                $logRecord->save();
+
+                PharmacyStockMovementLog::query()->create([
+                    'movement_id' => $restoredMovementId,
+                    'item_id' => $logRecord->item_id,
+                    'location_id' => $logRecord->location_id,
+                    'action' => 'restore',
+                    'old_values' => $currentSnapshot ?? ($logRecord->new_values ?? []),
+                    'new_values' => $oldValues,
+                    'stock_synced' => $logRecord->stock_synced,
+                    'stock_delta' => $reverseDelta,
+                    'reason' => "กู้คืนจาก Log #{$logRecord->id}" . ($logRecord->reason ? " ({$logRecord->reason})" : ''),
+                    'user_id' => Auth::id(),
+                    'restored_from_log_id' => $logRecord->id,
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['stock' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'กู้คืนข้อมูลบัตรคุมยาและยอดสต็อกเรียบร้อยแล้ว');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotMovement(PharmacyStockMovement $m): array
+    {
+        return [
+            'type' => $m->type,
+            'item_id' => $m->item_id,
+            'lot_id' => $m->lot_id,
+            'transaction_unit_id' => $m->transaction_unit_id,
+            'transaction_qty' => $m->transaction_qty !== null ? (float) $m->transaction_qty : null,
+            'unit_factor' => $m->unit_factor !== null ? (float) $m->unit_factor : null,
+            'from_location_id' => $m->from_location_id,
+            'to_location_id' => $m->to_location_id,
+            'qty' => (float) $m->qty,
+            'balance_after' => $m->balance_after !== null ? (float) $m->balance_after : null,
+            'reference_type' => $m->reference_type,
+            'reference_id' => $m->reference_id,
+            'hn' => $m->hn,
+            'vn' => $m->vn,
+            'vstdate' => $m->vstdate?->format('Y-m-d'),
+            'user_id' => $m->user_id,
+            'note' => $m->note,
+            'created_at' => $m->created_at?->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    /**
+     * @return array{location_id: ?int, sign: int}
+     */
+    private function resolveMovementImpact(PharmacyStockMovement $m): array
+    {
+        if (in_array($m->type, ['receive', 'transfer_in', 'return'], true)) {
+            return ['location_id' => $m->to_location_id, 'sign' => 1];
+        }
+        if (in_array($m->type, ['dispense', 'transfer_out'], true)) {
+            return ['location_id' => $m->from_location_id, 'sign' => -1];
+        }
+        if ($m->to_location_id && ! $m->from_location_id) {
+            return ['location_id' => $m->to_location_id, 'sign' => 1];
+        }
+        if ($m->from_location_id && ! $m->to_location_id) {
+            return ['location_id' => $m->from_location_id, 'sign' => -1];
+        }
+
+        return ['location_id' => $m->to_location_id ?? $m->from_location_id, 'sign' => 1];
+    }
+
+    private function applyStockDelta(int $itemId, int $locationId, ?int $lotId, float $signedDelta): void
+    {
+        $balance = PharmacyStockBalance::query()->lockForUpdate()
+            ->firstOrCreate(
+                ['location_id' => $locationId, 'item_id' => $itemId],
+                ['qty_on_hand' => 0]
+            );
+
+        $nextBalance = round((float) $balance->qty_on_hand + $signedDelta, 2);
+        if ($nextBalance < -0.0001) {
+            throw new \RuntimeException("ไม่สามารถปรับลดยอดได้ เนื่องจากยอดคงเหลือในคลังไม่พอ (คงเหลือ {$balance->qty_on_hand})");
+        }
+        $balance->qty_on_hand = max(0, $nextBalance);
+        $balance->save();
+
+        if ($lotId) {
+            $lot = PharmacyLot::query()->lockForUpdate()->find($lotId);
+            if ($lot) {
+                $nextLotQty = max(0, round((float) $lot->qty_remaining + $signedDelta, 2));
+                $lot->qty_remaining = $nextLotQty;
+                if ($nextLotQty <= 0 && $lot->status === 'active') {
+                    $lot->status = 'depleted';
+                } elseif ($nextLotQty > 0 && $lot->status === 'depleted') {
+                    $lot->status = 'active';
+                }
+                $lot->save();
+            }
+        }
     }
 
     public function batchLabels(Request $request): Response
@@ -1589,10 +1905,16 @@ class PharmacyInventoryController extends Controller
             ->when($selectedLocationId, fn ($q) => $q->where('to_location_id', $selectedLocationId))
             ->count();
 
+        $departments = Department::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
+
         return Inertia::render('Pharmacy/Inventory/DrugOut', [
             'locations' => $locations,
             'selectedLocationId' => $selectedLocationId,
             'recentMovements' => $recentMovements,
+            'departments' => $departments,
             'stats' => [
                 'today_issued_qty' => (float) $todayIssued,
                 'today_issued_count' => $todayIssuedCount,
@@ -1611,9 +1933,16 @@ class PharmacyInventoryController extends Controller
             'qty' => 'required|numeric|min:0.01',
             'unit_id' => 'nullable|exists:pharmacy_item_units,id',
             'reason' => 'required|string|in:department,patient,damaged,expired,borrow,other',
-            'recipient' => 'nullable|string|max:150',
+            'recipient' => [
+                'nullable',
+                'string',
+                'max:150',
+                Rule::exists('departments', 'name')->where('is_active', true),
+            ],
             'reference_id' => 'nullable|string|max:100',
             'note' => 'nullable|string|max:500',
+        ], [
+            'recipient.exists' => 'กรุณาเลือกหน่วยงาน / แผนกจากรายการที่มีอยู่ในระบบเท่านั้น',
         ]);
 
         try {

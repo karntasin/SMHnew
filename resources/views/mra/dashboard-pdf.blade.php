@@ -7,8 +7,7 @@
 </head>
 <body>
     <div class="page-header">
-        <div class="hospital-name">{{ $hospitalName }}</div>
-        <div class="hospital-sub">ศูนย์พัฒนาคุณภาพ · ระบบตรวจสอบคุณภาพเวชระเบียน (MRA 2563)</div>
+        @include('partials.pdf-page-header', ['subTitle' => 'ศูนย์พัฒนาคุณภาพ · ระบบตรวจสอบคุณภาพเวชระเบียน (MRA 2563)'])
     </div>
     <div class="page-footer">
         {{ $hospitalName }} · ภาพรวม MRA · พิมพ์เมื่อ {{ $generatedAt }}

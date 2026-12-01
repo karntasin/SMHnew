@@ -17,12 +17,26 @@ import {
     ShieldCheck,
     Layers,
     ChevronRight,
+    ChevronDown,
+    ChevronUp,
+    Search,
+    ExternalLink,
+    XCircle,
+    AlertTriangle,
+    SlidersHorizontal,
+    FolderOpen,
+    Eye,
+    Check,
+    X,
+    FolderCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { QualityPage, StatCard, Panel, StatusPill, EmptyState, Field, qualityInput } from '@/components/quality/quality-ui';
 import { ThaiDatePicker, formatThaiDateFromIso } from '@/components/ui/thai-date-picker';
+import { maskPatientName } from '@/lib/pii';
 import MraSubNav, { mraBreadcrumbs } from './MraSubNav';
 import CriteriaErrorReportModal from './CriteriaErrorReportModal';
+import AuditsDetailSection from './AuditsDetailSection';
 
 interface CategoryStat {
     id: number;
@@ -58,12 +72,93 @@ interface ChannelBlock {
     topErrors: TopError[];
 }
 
+export interface AuditCategoryScore {
+    category_id: number;
+    code: string;
+    name: string;
+    max_score: number;
+    obtained_score: number;
+    pass_count: number;
+    fail_count: number;
+    na_count: number;
+    accuracy: number | null;
+}
+
+export interface AuditFailedItem {
+    criteria_id: number;
+    code: string;
+    name: string;
+    category_name: string;
+    max_score: number;
+    obtained_score: number;
+    comment: string | null;
+    hosxp_value: string | null;
+    error_type: string | null;
+}
+
+export interface AuditCase {
+    id: number;
+    hn: string;
+    vn: string | null;
+    an: string | null;
+    patient_name: string;
+    pttype_name: string | null;
+    visit_date: string | null;
+    visit_time: string | null;
+    doctor_name: string | null;
+    department: string | null;
+    chief_complaint: string | null;
+    pdx: string | null;
+    pdx_icd10: string | null;
+    audit_type: 'opd' | 'ipd';
+    audit_target: 'internal' | 'rta' | null;
+    status: string;
+    total_items: number;
+    correct_items: number;
+    total_max_score: number;
+    total_obtained_score: number;
+    accuracy_percentage: number;
+    is_passed: boolean;
+    auditor_name: string;
+    audited_at: string | null;
+    summary_notes: string | null;
+    category_scores: AuditCategoryScore[];
+    failed_items: AuditFailedItem[];
+}
+
+export interface AuditsSummary {
+    total_files: number;
+    passed_files: number;
+    failed_files: number;
+    pass_rate: number;
+    avg_accuracy: number;
+    max_accuracy: number;
+    min_accuracy: number;
+    target: number;
+    total_score_sum: number;
+    total_max_score_sum: number;
+    opd: {
+        total: number;
+        passed: number;
+        failed: number;
+        avg_accuracy: number;
+    };
+    ipd: {
+        total: number;
+        passed: number;
+        failed: number;
+        avg_accuracy: number;
+    };
+}
+
 interface Props {
     stats: ChannelStats;
     opd: ChannelBlock;
     ipd: ChannelBlock;
     categoryStats?: CategoryStat[];
     topErrors?: TopError[];
+    audits?: AuditCase[];
+    audits_summary?: AuditsSummary;
     filters: {
         from_date: string;
         to_date: string;
@@ -274,7 +369,14 @@ function ChannelSection({
     );
 }
 
-export default function MraReports({ stats, opd, ipd, filters }: Props) {
+export default function MraReports({
+    stats,
+    opd,
+    ipd,
+    audits = [],
+    audits_summary,
+    filters,
+}: Props) {
     const [fromDate, setFromDate] = useState(filters.from_date);
     const [toDate, setToDate] = useState(filters.to_date);
     const [channel, setChannel] = useState<'all' | 'opd' | 'ipd'>(filters.channel || 'all');
@@ -531,6 +633,14 @@ export default function MraReports({ stats, opd, ipd, filters }: Props) {
                     }
                 />
             ) : null}
+
+            {/* รายงานผลการตรวจรายแฟ้ม (รายละเอียดทุกแฟ้มพร้อมสรุปผล) */}
+            <AuditsDetailSection
+                audits={audits}
+                summary={audits_summary}
+                targetLabel={targetMeta.title}
+                activeChannel={channel}
+            />
 
             <div className="print:hidden">
                 <Link href="/mra">

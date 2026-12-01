@@ -1,6 +1,7 @@
 import { Head, useForm } from '@inertiajs/react';
 import { LoaderCircle, Mail, Lock, Eye, EyeOff, Sparkles, LogIn, Mic, ScanFace, Fingerprint } from 'lucide-react';
 import { FormEventHandler, useState, useEffect } from 'react';
+import { detectPersistentPlatform, isPersistentAuthDevice, type MobilePlatform } from '@/lib/device-detection';
 import { isPlatformBiometricAvailable } from '@/lib/webauthn-client';
 
 import InputError from '@/components/input-error';
@@ -20,6 +21,7 @@ interface LoginForm {
     email: string;
     password: string;
     remember: boolean;
+    mobile_platform: MobilePlatform;
 }
 
 interface LoginProps {
@@ -30,10 +32,12 @@ interface LoginProps {
 }
 
 export default function Login({ status, canResetPassword, lineLoginEnabled, lineQr }: LoginProps) {
+    const persistentDevice = isPersistentAuthDevice();
     const { data, setData, post, processing, errors, reset } = useForm<LoginForm>({
         email: '',
         password: '',
-        remember: false,
+        remember: persistentDevice,
+        mobile_platform: detectPersistentPlatform(),
     });
     const [showPassword, setShowPassword] = useState(false);
     const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -101,6 +105,7 @@ export default function Login({ status, canResetPassword, lineLoginEnabled, line
                         <div className="relative group">
                             <Input
                                 id="email"
+                                name="email"
                                 type="text"
                                 required
                                 autoFocus
@@ -137,6 +142,7 @@ export default function Login({ status, canResetPassword, lineLoginEnabled, line
                         <div className="relative group">
                             <Input
                                 id="password"
+                                name="password"
                                 type={showPassword ? 'text' : 'password'}
                                 required
                                 tabIndex={2}
@@ -174,9 +180,16 @@ export default function Login({ status, canResetPassword, lineLoginEnabled, line
                             onCheckedChange={(checked) => setData('remember', checked as boolean)}
                             className="border-2 data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500"
                         />
-                        <Label htmlFor="remember" className="text-gray-600 dark:text-gray-400 cursor-pointer">
-                            จดจำการเข้าสู่ระบบ
-                        </Label>
+                        <div className="flex flex-col">
+                            <Label htmlFor="remember" className="text-gray-600 dark:text-gray-400 cursor-pointer">
+                                จดจำการเข้าสู่ระบบ
+                            </Label>
+                            {persistentDevice && (
+                                <span className="text-xs text-blue-600 dark:text-blue-400">
+                                    เปิดอัตโนมัติสำหรับ Android / Apple (เข้าใช้งานต่อเนื่องจนกว่าจะออกจากระบบ)
+                                </span>
+                            )}
+                        </div>
                     </div>
 
                     {/* Login Button */}

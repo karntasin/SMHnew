@@ -744,7 +744,11 @@ function Send-Report {
 
     try {
         $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($json)
-        $response = Invoke-RestMethod -Uri $endpoint -Method Post -Body $bodyBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 15
+        $headers = @{}
+        if (-not [string]::IsNullOrWhiteSpace($Token)) {
+            $headers["X-Agent-Token"] = $Token
+        }
+        $response = Invoke-RestMethod -Uri $endpoint -Method Post -Body $bodyBytes -Headers $headers -ContentType "application/json; charset=utf-8" -TimeoutSec 15
         return $response
     } catch {
         if (-not $Silent) {

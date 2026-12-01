@@ -19,6 +19,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { storageUrl } from '@/lib/asset';
 import ForwardDocumentDialog from './ForwardDocumentDialog';
+import OfficialMemoDialog from './components/OfficialMemoDialog';
 
 interface DocumentAction {
     id: number;
@@ -118,6 +119,7 @@ const IMPL_STATUS: Record<string, { label: string; color: string }> = {
 };
 
 export default function Show({ document, directors, departments, users = [], currentUser, userSignatures }: ShowProps) {
+    const [isMemoOpen, setIsMemoOpen] = useState(false);
     const [isForwardOpen, setIsForwardOpen] = useState(false);
     const [isSubmitBossOpen, setIsSubmitBossOpen] = useState(false);
     const [isApproveOpen, setIsApproveOpen] = useState(false);
@@ -286,6 +288,14 @@ export default function Show({ document, directors, departments, users = [], cur
                     <BackButton fallbackUrl={route('documents.index')} label="กลับหน้ารายการ" className="rounded-xl text-slate-600" />
                     
                     <div className="flex items-center gap-2">
+                        <Button
+                            variant="outline"
+                            className="rounded-xl border-indigo-200 bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100"
+                            onClick={() => setIsMemoOpen(true)}
+                        >
+                            <FileText className="mr-1.5 h-4 w-4 text-indigo-600" /> บันทึกข้อความภายใน
+                        </Button>
+
                         {document.status === 'archived' ? (
                             <Button
                                 variant="outline"
@@ -876,6 +886,19 @@ export default function Show({ document, directors, departments, users = [], cur
                 document={document}
                 departments={departments}
                 users={users}
+            />
+
+            {/* Dialog แบบฟอร์มบันทึกข้อความภายใน */}
+            <OfficialMemoDialog
+                open={isMemoOpen}
+                onOpenChange={setIsMemoOpen}
+                document={document}
+                senderInfo={{
+                    prefix: (document.actions.find(a => a.action_type === 'submit_boss')?.sender as any)?.prefix || (document.creator as any)?.prefix || null,
+                    name: document.actions.find(a => a.action_type === 'submit_boss')?.sender?.name || document.creator?.name || document.sender_name || 'เจ้าหน้าที่',
+                    position: (document.actions.find(a => a.action_type === 'submit_boss')?.sender as any)?.position || (document.creator as any)?.position || 'เจ้าหน้าที่',
+                    submitted_at: document.actions.find(a => a.action_type === 'submit_boss')?.created_at || document.document_date,
+                }}
             />
         </DocumentShell>
     );

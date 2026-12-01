@@ -11,7 +11,7 @@
     src: url('{{ $fontBoldUri }}') format('truetype');
 }
 @page {
-    margin: 54px 22px 38px 22px;
+    margin: 60px 22px 38px 22px;
 }
 * {
     box-sizing: border-box;
@@ -26,11 +26,11 @@ body {
 }
 .page-header {
     position: fixed;
-    top: -46px;
+    top: -48px;
     left: 0;
     right: 0;
     border-bottom: 2px solid #059669;
-    padding-bottom: 5px;
+    padding-bottom: 4px;
 }
 .hospital-name {
     font-size: 13px;

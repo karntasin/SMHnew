@@ -35,35 +35,45 @@ type ChainLevel = {
 
 function defaultLevels(baseUnit: string, types: PackagingType[]): ChainLevel[] {
     const findId = (...codes: string[]) => String(types.find((type) => codes.includes(type.code))?.id ?? '');
-    const packType = types.find((t) => t.code === 'pack') || types.find((t) => t.name.includes('แพ็ค'));
-    const boxType = types.find((t) => t.code === 'box') || types.find((t) => t.name.includes('กล่อง'));
     const baseType = types.find((t) => t.name.toLowerCase() === (baseUnit || '').toLowerCase())
         || types.find((t) => baseUnit && t.name.includes(baseUnit))
         || types.find((t) => ['tablet', 'base'].includes(t.code));
 
-    return [
+    const baseName = baseType?.name || baseUnit || 'หน่วยย่อย';
+    const isBox = baseName.includes('กล่อง');
+
+    const result: ChainLevel[] = [
         {
-            name: baseType?.name || baseUnit || 'หน่วยย่อย',
+            name: baseName,
             packaging_type_id: String(baseType?.id ?? ''),
             contains_qty: '1',
             barcode: '',
             use_scanned_barcode: false,
         },
-        {
-            name: packType?.name || 'แพ็ค',
-            packaging_type_id: String(packType?.id ?? findId('pack')),
-            contains_qty: '10',
-            barcode: '',
-            use_scanned_barcode: false,
-        },
-        {
-            name: boxType?.name || 'กล่อง',
-            packaging_type_id: String(boxType?.id ?? findId('box', 'outer_box')),
-            contains_qty: '10',
-            barcode: '',
-            use_scanned_barcode: false,
-        },
     ];
+
+    if (!isBox) {
+        const packType = types.find((t) => t.code === 'pack') || types.find((t) => t.name.includes('แพ็ค'));
+        const boxType = types.find((t) => t.code === 'box') || types.find((t) => t.name.includes('กล่อง'));
+        result.push(
+            {
+                name: packType?.name || 'แพ็ค',
+                packaging_type_id: String(packType?.id ?? findId('pack')),
+                contains_qty: '10',
+                barcode: '',
+                use_scanned_barcode: false,
+            },
+            {
+                name: boxType?.name || 'กล่อง',
+                packaging_type_id: String(boxType?.id ?? findId('box', 'outer_box')),
+                contains_qty: '10',
+                barcode: '',
+                use_scanned_barcode: false,
+            }
+        );
+    }
+
+    return result;
 }
 
 export default function Receive({
@@ -159,8 +169,17 @@ export default function Receive({
                 barcodes?: string[];
                 factor_to_base: number;
             }>;
-            if (existing.length >= 2) {
-                const sorted = [...existing].sort((a, b) => a.factor_to_base - b.factor_to_base);
+            if (existing.length >= 1) {
+                const sorted = [...existing].sort((a, b) => {
+                    if (a.factor_to_base !== b.factor_to_base) {
+                        return a.factor_to_base - b.factor_to_base;
+                    }
+                    const aIsMaster = (a.name || '').trim().toLowerCase() === (drug.unit || '').trim().toLowerCase();
+                    const bIsMaster = (b.name || '').trim().toLowerCase() === (drug.unit || '').trim().toLowerCase();
+                    if (aIsMaster && !bIsMaster) return -1;
+                    if (!aIsMaster && bIsMaster) return 1;
+                    return 0;
+                });
                 const hasMatched = currentScannedBarcode !== '' && sorted.some((u) => u.barcodes?.includes(currentScannedBarcode));
                 setLevels(sorted.map((unit, index) => {
                     const matchedType = packagingTypes.find((t) => t.name === unit.packaging_type)

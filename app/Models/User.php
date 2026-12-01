@@ -208,12 +208,16 @@ class User extends Authenticatable implements HasMedia
             return null;
         }
 
+        $hasUsernameColumn = \Illuminate\Support\Facades\Schema::hasColumn('users', 'username');
+
         // 1. Exact match on email, username, or name (with or without prefix)
         $user = static::query()
-            ->where(function ($query) use ($login) {
-                $query->whereRaw('LOWER(email) = ?', [$login])
-                    ->orWhereRaw('LOWER(username) = ?', [$login])
-                    ->orWhereRaw('TRIM(LOWER(name)) = ?', [$login])
+            ->where(function ($query) use ($login, $hasUsernameColumn) {
+                $query->whereRaw('LOWER(email) = ?', [$login]);
+                if ($hasUsernameColumn) {
+                    $query->orWhereRaw('LOWER(username) = ?', [$login]);
+                }
+                $query->orWhereRaw('TRIM(LOWER(name)) = ?', [$login])
                     ->orWhereRaw('TRIM(LOWER(CONCAT(COALESCE(prefix, ""), " ", name))) = ?', [$login])
                     ->orWhereRaw('TRIM(LOWER(CONCAT(COALESCE(prefix, ""), name))) = ?', [$login]);
             })

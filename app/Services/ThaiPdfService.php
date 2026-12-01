@@ -2,8 +2,18 @@
 
 namespace App\Services;
 
+use App\Support\HospitalLogo;
+
 class ThaiPdfService
 {
+    /**
+     * Return the primary hospital logo data URI for PDF templates.
+     */
+    public function hospitalLogoUri(): ?string
+    {
+        return HospitalLogo::dataUri();
+    }
+
     /** @return array{0: string, 1: string} */
     public function fontUris(string $family = 'sarabun'): array
     {
@@ -41,7 +51,7 @@ class ThaiPdfService
         $options->set('dpi', $family === 'thsarabunnew' ? 96 : 84);
         $options->set('fontDir', $fontCacheDir);
         $options->set('fontCache', $fontCacheDir);
-        $options->setChroot([base_path(), $fontSourceDir, $fontCacheDir]);
+        $options->setChroot([base_path(), public_path(), $fontSourceDir, $fontCacheDir]);
 
         $dompdf = new \Dompdf\Dompdf($options);
         $fontMetrics = $dompdf->getFontMetrics();

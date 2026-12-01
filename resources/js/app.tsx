@@ -58,3 +58,13 @@ window.addEventListener('vite:preloadError', (event) => {
 import Alpine from 'alpinejs';
 window.Alpine = Alpine;
 Alpine.start();
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js?v=4').then((reg) => {
+            reg.update();
+        }).catch(() => {
+            // SW registration skipped or error
+        });
+    });
+}

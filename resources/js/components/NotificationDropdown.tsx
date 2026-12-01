@@ -70,9 +70,23 @@ export default function NotificationDropdown() {
         
         fetchNotifications();
         
-        // Optional: Poll every minute
+        // Poll every minute and refresh immediately when tab regains focus
         const interval = setInterval(fetchNotifications, 60000);
-        return () => clearInterval(interval);
+        const onFocus = () => fetchNotifications();
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                fetchNotifications();
+            }
+        };
+
+        window.addEventListener('focus', onFocus);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('focus', onFocus);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        };
     }, [auth?.user?.id]);
 
     const markAsRead = async (id: string) => {

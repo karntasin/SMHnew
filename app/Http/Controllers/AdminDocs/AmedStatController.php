@@ -25,6 +25,8 @@ class AmedStatController extends Controller
         'A0108' => ['num' => 7, 'code' => 'รง.ผสต.8', 'title' => 'รายงานจำนวนผู้มารับบริการของ รพ.ทบ. (ตัวชี้วัด)', 'category' => 'core'],
         'A0109' => ['num' => 8, 'code' => 'รง.ผสต.9', 'title' => 'รายงานจำนวนผู้มารับบริการฝังเข็มจำแนกตามประเภทบุคคล', 'category' => 'core'],
         'A0110' => ['num' => 9, 'code' => 'รง.ผสต.10', 'title' => 'รายงานจำนวนผู้มารับบริการฝังเข็มจำแนกตามสาเหตุป่วย', 'category' => 'core'],
+        'A0113' => ['num' => 13, 'code' => 'รง.ผสต.13', 'title' => 'รายงานจำนวนผู้ป่วยนอกจำแนกตามแผนกที่ให้บริการ', 'category' => 'core'],
+        'A0114' => ['num' => 14, 'code' => 'รง.ผสต.14', 'title' => 'รายงานจำนวนผู้ป่วยในและจำนวนเตียงจำแนกตามหอผู้ป่วย', 'category' => 'core'],
         'E0101' => ['num' => 21, 'code' => 'รง.ทพ.1', 'title' => 'รายงานกำลังพลและทรัพยากรทางทันตกรรม', 'category' => 'dental'],
         'E0102' => ['num' => 22, 'code' => 'รง.ทพ.2', 'title' => 'รายงานสถิติบริการทันตกรรมจำแนกตามประเภทผู้ป่วย', 'category' => 'dental'],
     ];
@@ -368,6 +370,8 @@ class AmedStatController extends Controller
             'A0108' => $hosxpService->calculateA0108($yearBe, $month, $startDate, $endDate),
             'A0109' => $hosxpService->calculateA0109($yearBe, $month, $startDate, $endDate),
             'A0110' => $hosxpService->calculateA0110($yearBe, $month, $startDate, $endDate),
+            'A0113' => $hosxpService->calculateA0113($yearBe, $month, $startDate, $endDate),
+            'A0114' => $hosxpService->calculateA0114($yearBe, $month, $startDate, $endDate),
             'E0101' => $hosxpService->calculateE0101($yearBe, $month, $startDate, $endDate),
             'E0102' => $hosxpService->calculateE0102($yearBe, $month, $startDate, $endDate),
             default => [],

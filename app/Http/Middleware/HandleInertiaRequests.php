@@ -76,8 +76,17 @@ class HandleInertiaRequests extends Middleware
                 'user' => $user ? array_merge($user->toArray(), [
                     'avatar' => $user->avatar_url,
                     'roles' => $user->getRoleNames(),
-                ]) : null,
+                ]) : (session('hosxp_guest_user') ? [
+                    'name' => 'ผู้ใช้ HOSxP (' . session('hosxp_guest_user') . ')',
+                    'username' => session('hosxp_guest_user'),
+                    'is_hosxp_guest' => true,
+                    'roles' => ['HOSxP Guest'],
+                ] : null),
             ],
+            'hosxp_guest' => fn () => session('hosxp_guest_user') ? [
+                'user' => session('hosxp_guest_user'),
+                'vn' => session('hosxp_guest_vn'),
+            ] : null,
             'accountSetup' => $user ? [
                 'ready' => ! $needsPassword && ! $needsLoginId,
                 'needsPassword' => $needsPassword,

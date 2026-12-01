@@ -13,6 +13,7 @@ import {
     ClipboardCheck,
     Clock3,
     FileDown,
+    FileSpreadsheet,
     Filter,
     HeartPulse,
     Leaf,
@@ -42,6 +43,11 @@ import {
 import { cn } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
 import { DepartmentWaitTimePanel, type WaitBand, type WaitQueueRow, type WaitStage } from '@/components/department-wait-time';
+import RadiologyDashboard, {
+    type XrayPaymentStatusRow,
+    type XrayRightRow,
+    type XrayServiceFeeRow,
+} from './components/RadiologyDashboard';
 
 type Source = 'ovst' | 'ipt' | 'lab' | 'xray' | 'checkup' | 'opd_screen';
 
@@ -104,6 +110,13 @@ interface Props {
         critical?: number;
         read_film?: number;
         avg_tat_minutes?: number;
+        opd_revenue?: number;
+        ipd_revenue?: number;
+        xray_report_revenue?: number;
+        direct_charge_revenue?: number;
+        total_qty?: number;
+        fee_items_count?: number;
+        fee_orders?: number;
         with_lab?: number;
         without_lab?: number;
         lab_normal?: number;
@@ -134,9 +147,11 @@ interface Props {
         vitals_complete?: number;
         vitals_complete_rate?: number;
     };
-    trend: { date: string; label: string; visits: number; patients: number }[];
+    trend: { date: string; label: string; visits: number; patients: number; revenue?: number }[];
     diagnoses?: { icd10: string; name: string; total: number }[];
-    rights?: { code: string; name: string; visits: number; revenue: number }[];
+    rights?: ({ code: string; name: string; visits: number; revenue: number } & Partial<XrayRightRow>)[];
+    service_fees?: XrayServiceFeeRow[];
+    payment_status?: XrayPaymentStatusRow[];
     hourly: { hour: string; visits: number }[];
     wards?: { code: string; name: string; admissions: number; patients: number; active: number }[];
     forms?: RankRow[];
@@ -340,6 +355,8 @@ export default function DepartmentDataShow({
     forms = [],
     items = [],
     groups = [],
+    service_fees = [],
+    payment_status = [],
     departments = [],
     regiments = [],
     personnel = [],
@@ -415,14 +432,46 @@ export default function DepartmentDataShow({
         router.get(route('department-data.show', { code: department.code, ...query }), {}, { preserveState: true, replace: true });
     };
 
-    const fullPdfHref = `${route('department-data.export-pdf', { code: department.code })}?${new URLSearchParams(
-        Object.fromEntries(Object.entries(query).filter(([, v]) => v)) as Record<string, string>,
-    ).toString()}`;
+    const applyPresetRange = (preset: 'today' | '7d' | 'month' | 'prev_month') => {
+        const now = new Date();
+        const toIso = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        let s = '';
+        let e = toIso(now);
+
+        if (preset === 'today') {
+            s = e;
+        } else if (preset === '7d') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 6);
+            s = toIso(d);
+        } else if (preset === 'month') {
+            s = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        } else {
+            const firstPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const lastPrev = new Date(now.getFullYear(), now.getMonth(), 0);
+            s = toIso(firstPrev);
+            e = toIso(lastPrev);
+        }
+
+        setStartDate(s);
+        setEndDate(e);
+        router.get(route('department-data.show', { code: department.code, start_date: s, end_date: e }), {}, { preserveState: true, replace: true });
+    };
+
+    const queryString = useMemo(
+        () =>
+            new URLSearchParams(
+                Object.fromEntries(Object.entries(query).filter(([, v]) => v)) as Record<string, string>,
+            ).toString(),
+        [query],
+    );
+
+    const fullPdfHref = `${route('department-data.export-pdf', { code: department.code })}?${queryString}`;
+    const excelHref = `${route('department-data.export-excel', { code: department.code })}?${queryString}`;
 
     const sectionPdf = (section: string) =>
-        `${route('department-data.export-section-pdf', { code: department.code, section })}?${new URLSearchParams(
-            Object.fromEntries(Object.entries(query).filter(([, v]) => v)) as Record<string, string>,
-        ).toString()}`;
+        `${route('department-data.export-section-pdf', { code: department.code, section })}?${queryString}`;
 
     const hourlyActive = hourly.filter((h) => h.visits > 0);
     const maxHour = Math.max(...hourly.map((h) => h.visits), 1);
@@ -462,14 +511,14 @@ export default function DepartmentDataShow({
             ]
           : isXray
             ? [
-                  { label: 'รายการตรวจ', value: formatNum(summary.exams ?? summary.visits), icon: Scan },
+                  { label: 'มูลค่าค่าบริการรังสีรวม', value: `${formatNum(summary.revenue, 2)} ฿`, icon: Wallet },
+                  { label: 'OPD / IPD (บาท)', value: `${formatNum(summary.opd_revenue ?? 0)} / ${formatNum(summary.ipd_revenue ?? 0)}`, icon: Building2 },
+                  { label: 'รายการตรวจ (exam)', value: formatNum(summary.exams ?? summary.visits), icon: Scan },
                   { label: 'ผู้ป่วย (HN)', value: formatNum(summary.patients), icon: Users },
-                  { label: 'Visit (VN)', value: formatNum(summary.orders ?? 0), icon: Activity },
                   { label: 'ยืนยันผลแล้ว', value: formatNum(summary.confirmed ?? 0), icon: CheckCircle2 },
-                  { label: 'OPD / IPD', value: `${formatNum(summary.opd ?? 0)} / ${formatNum(summary.ipd ?? 0)}`, icon: Building2 },
+                  { label: 'อ่านฟิล์มแล้ว', value: formatNum(summary.read_film ?? 0), icon: Activity },
                   { label: 'TAT เฉลี่ย', value: formatTat(summary.avg_tat_minutes), icon: Clock3 },
-                  { label: 'มูลค่ารวม (บาท)', value: formatNum(summary.revenue, 2), icon: Wallet },
-                  { label: 'เฉลี่ยต่อ Visit', value: formatNum(summary.avg_revenue, 2), icon: Wallet },
+                  { label: 'เฉลี่ยต่อ Visit', value: `${formatNum(summary.avg_revenue, 2)} ฿`, icon: Wallet },
               ]
             : isIpd
               ? [
@@ -570,7 +619,7 @@ export default function DepartmentDataShow({
         : isLab
           ? 'ข้อมูลจากตาราง lab_head (+ lab_order_service / lab_items) — ปริมาณงาน ฟอร์ม กลุ่มตรวจ และหน่วยงานที่ส่ง'
           : isXray
-            ? 'ข้อมูลจากตาราง xray_head / xray_report (+ xray_items) — ปริมาณงาน ชนิดตรวจ และหน่วยงานที่ส่ง'
+            ? 'ข้อมูลจาก xray_head / xray_report (+ xray_items) และค่าบริการจริงจาก opitemrece (income = 08) — แสดงรายละเอียดค่าบริการตามค่าใช้จ่าย สิทธิการรักษา และส่งออก PDF/Excel'
             : isIpd
               ? `ข้อมูลผู้ป่วยในจากตาราง ipt · หอ ${(department.resolved_wards || []).map((w) => w.name).join(', ') || 'ตามที่ตั้งค่า'} — เลือกช่วงวันที่แบบ พ.ศ.`
               : `แดชบอร์ดสรุปจาก ovst.main_dep = ${department.code} — เลือกช่วงวันที่แบบ พ.ศ. แล้วพิมพ์รายงานได้ทั้งแบบรวมและแยกหัวข้อ`;
@@ -658,12 +707,20 @@ export default function DepartmentDataShow({
                                 กลับรายการแผนก
                             </Button>
                         </Link>
-                        <a href={fullPdfHref} target="_blank" rel="noreferrer">
-                            <Button className="rounded-xl bg-emerald-500 text-slate-900 hover:bg-emerald-400">
-                                <FileDown className="mr-2 h-4 w-4" />
-                                พิมพ์ PDF รวมทุกหัวข้อ
-                            </Button>
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <a href={excelHref}>
+                                <Button variant="outline" className="rounded-xl border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50">
+                                    <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                    ดาวน์โหลด Excel (.xlsx)
+                                </Button>
+                            </a>
+                            <a href={fullPdfHref} target="_blank" rel="noreferrer">
+                                <Button className="rounded-xl bg-emerald-500 text-slate-900 hover:bg-emerald-400">
+                                    <FileDown className="mr-2 h-4 w-4" />
+                                    พิมพ์ PDF รวมทุกหัวข้อ
+                                </Button>
+                            </a>
+                        </div>
                     </div>
 
                     <section
@@ -712,11 +769,30 @@ export default function DepartmentDataShow({
                                         กรอง
                                     </Button>
                                 </div>
-                                {startDate && endDate ? (
-                                    <p className="mt-3 text-xs text-slate-500">
-                                        {formatThaiDateFromIso(startDate)} – {formatThaiDateFromIso(endDate)}
-                                    </p>
-                                ) : null}
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {[
+                                            { id: 'today', label: 'วันนี้' },
+                                            { id: '7d', label: '7 วันล่าสุด' },
+                                            { id: 'month', label: 'เดือนนี้' },
+                                            { id: 'prev_month', label: 'เดือนที่แล้ว' },
+                                        ].map((p) => (
+                                            <button
+                                                key={p.id}
+                                                type="button"
+                                                onClick={() => applyPresetRange(p.id as 'today' | '7d' | 'month' | 'prev_month')}
+                                                className="rounded-lg border border-sky-100 bg-sky-50/70 px-2.5 py-1 text-[11px] font-medium text-sky-800 transition hover:bg-sky-100"
+                                            >
+                                                {p.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {startDate && endDate ? (
+                                        <p className="text-xs text-slate-500">
+                                            {formatThaiDateFromIso(startDate)} – {formatThaiDateFromIso(endDate)}
+                                        </p>
+                                    ) : null}
+                                </div>
                             </div>
                         </div>
 
@@ -743,7 +819,7 @@ export default function DepartmentDataShow({
                         </div>
                     )}
 
-                    {hasZones ? (
+                    {hasZones && !isXray ? (
                         <div className="grid gap-3 lg:grid-cols-2">
                             <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4">
                                 <a href="#zone-qi" className="mb-2 inline-flex items-center gap-2 text-sm font-bold text-amber-950 hover:underline">
@@ -1122,7 +1198,25 @@ export default function DepartmentDataShow({
                         </ZoneBlock>
                     ) : null}
 
-                    {!isVisitLayout ? (
+                    {isXray ? (
+                        <RadiologyDashboard
+                            departmentColor={department.color}
+                            sections={sections}
+                            summary={summary}
+                            serviceFees={service_fees}
+                            paymentStatus={payment_status}
+                            rights={rights}
+                            trend={trend}
+                            items={items}
+                            groups={groups}
+                            departments={departments}
+                            hourly={hourly}
+                            sectionPdf={sectionPdf}
+                            excelHref={excelHref}
+                        />
+                    ) : null}
+
+                    {!isVisitLayout && !isXray ? (
                     <>
                     {isWaitEnabled ? waitPanel : null}
                     <SectionCard
@@ -1237,26 +1331,22 @@ export default function DepartmentDataShow({
                         </SectionCard>
                     ) : null}
 
-                    {(isLab || isXray) && sections.items ? (
+                    {isLab && sections.items ? (
                         <SectionCard
                             id="sec-items"
                             title={sections.items}
-                            description={
-                                isLab
-                                    ? 'รายการตรวจที่คิดค่าบริการบ่อย (lab_order_service)'
-                                    : 'รายการ X-ray / Ultrasound ตามรหัส (xray_report + xray_items)'
-                            }
+                            description="รายการตรวจที่คิดค่าบริการบ่อย (lab_order_service)"
                             pdfHref={sectionPdf('items')}
                         >
-                            <RankTable rows={items} valueLabel={isLab ? 'ครั้ง' : 'exam'} showRevenue />
+                            <RankTable rows={items} valueLabel="ครั้ง" showRevenue />
                         </SectionCard>
                     ) : null}
 
-                    {(isLab || isXray) && sections.groups ? (
+                    {isLab && sections.groups ? (
                         <SectionCard
                             id="sec-groups"
                             title={sections.groups}
-                            description={isLab ? 'กลุ่มการตรวจจาก lab_items_group' : 'กลุ่มชนิดการตรวจจาก xray_items_group'}
+                            description="กลุ่มการตรวจจาก lab_items_group"
                             pdfHref={sectionPdf('groups')}
                         >
                             {groupChart.length === 0 ? (
@@ -1280,15 +1370,11 @@ export default function DepartmentDataShow({
                         </SectionCard>
                     ) : null}
 
-                    {(isLab || isXray) && sections.departments ? (
+                    {isLab && sections.departments ? (
                         <SectionCard
                             id="sec-departments"
                             title={sections.departments}
-                            description={
-                                isLab
-                                    ? 'หน่วยงานที่สั่งตรวจ (lab_head.order_department)'
-                                    : 'หน่วยงานที่ส่งตรวจ (xray_report.request_depcode)'
-                            }
+                            description="หน่วยงานที่สั่งตรวจ (lab_head.order_department)"
                             pdfHref={sectionPdf('departments')}
                         >
                             <RankTable rows={departments} valueLabel={visitUnit} />
@@ -1556,7 +1642,7 @@ export default function DepartmentDataShow({
                         </SectionCard>
                     ) : null}
 
-                    {!isVisitLayout ? (
+                    {!isVisitLayout && !isXray ? (
                     <SectionCard
                         id="sec-hourly"
                         title={sections.hourly || 'ช่วงเวลามาใช้บริการ'}

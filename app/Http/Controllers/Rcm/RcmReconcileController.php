@@ -95,6 +95,25 @@ class RcmReconcileController extends Controller
         return response()->json($data);
     }
 
+    public function searchCDeny(Request $request): JsonResponse
+    {
+        $search = (string) $request->query('search', $request->query('q', ''));
+        $filters = [
+            'date_preset' => $request->query('date_preset', 'all'),
+            'start_date' => $request->query('start_date'),
+            'end_date' => $request->query('end_date'),
+            'scheme' => $request->query('scheme', 'cgd'),
+        ];
+
+        $results = $this->reconcileService->searchCDenyPatients($search, $filters);
+
+        return response()->json([
+            'query' => $search,
+            'count' => count($results),
+            'results' => $results,
+        ]);
+    }
+
     public function createAppeal(Request $request, int $id): JsonResponse
     {
         $request->validate([

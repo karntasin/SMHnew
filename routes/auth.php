@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\HosxpSsoController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
@@ -33,6 +34,20 @@ Route::get('auth/face/search-users', [\App\Http\Controllers\Auth\FaceAuthControl
 Route::post('auth/face/camera-login', [\App\Http\Controllers\Auth\FaceAuthController::class, 'cameraLogin'])->middleware('throttle:10,1')->name('auth.face.camera-login');
 Route::post('auth/face/passkey-login', [\App\Http\Controllers\Auth\FaceAuthController::class, 'passkeyLogin'])->middleware('throttle:10,1')->name('auth.face.passkey-login');
 
+// HOSxP v3 Single Sign-On (แผน 1: ปุ่ม Homepage / แผน 2: ปุ่มเฉพาะผ่าน Pascal Script)
+Route::get('hosxp-home', [HosxpSsoController::class, 'home'])
+    ->middleware('throttle:30,1')
+    ->name('hosxp.home');
+Route::get('hosxp-home/smh-chrome.reg', [HosxpSsoController::class, 'chromeProtocolReg'])
+    ->middleware('throttle:30,1')
+    ->name('hosxp.home.chrome-reg');
+Route::get('hosxp-sso', [HosxpSsoController::class, 'sso'])
+    ->middleware('throttle:30,1')
+    ->name('hosxp.sso');
+
+Route::get('login', [AuthenticatedSessionController::class, 'create'])
+    ->name('login');
+
 Route::middleware('guest')->group(function () {
     Route::get('register', [RegisteredUserController::class, 'create'])
         ->name('register');
@@ -42,9 +57,6 @@ Route::middleware('guest')->group(function () {
     Route::post('register/roster-lookup', StaffRosterLookupController::class)
         ->middleware('throttle:30,1')
         ->name('register.roster-lookup');
-
-    Route::get('login', [AuthenticatedSessionController::class, 'create'])
-        ->name('login');
 
     Route::post('login', [AuthenticatedSessionController::class, 'store']);
 
@@ -62,6 +74,13 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::get('hosxp-sso/setup', [HosxpSsoController::class, 'setup'])
+        ->middleware(\Illuminate\Auth\Middleware\Authenticate::class)
+        ->name('hosxp.sso.setup');
+    Route::get('hosxp-sso/chrome-protocol.reg', [HosxpSsoController::class, 'chromeProtocolReg'])
+        ->middleware(\Illuminate\Auth\Middleware\Authenticate::class)
+        ->name('hosxp.sso.chrome-reg');
+
     Route::post('profile/roster-lookup', StaffRosterLookupController::class)
         ->middleware('throttle:30,1')
         ->name('profile.roster-lookup');

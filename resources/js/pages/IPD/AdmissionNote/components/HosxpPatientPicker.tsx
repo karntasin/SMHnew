@@ -38,6 +38,9 @@ export interface AdmissionItem {
   vsttime: string;
   admit_date: string;
   admit_time: string;
+  dc_date?: string;
+  dc_time?: string;
+  is_discharged?: boolean;
   status: string;
 }
 
@@ -62,6 +65,10 @@ interface HosxpPatientPickerProps {
   onOpenChange: (open: boolean) => void;
   recentAdmissions?: AdmissionItem[];
   onSelectPatient: (data: any) => void;
+  prefillEndpointPrefix?: string;
+  defaultTab?: 'today' | 'ipd' | 'discharged' | 'all';
+  title?: string;
+  subtitle?: string;
 }
 
 export default function HosxpPatientPicker({
@@ -69,6 +76,10 @@ export default function HosxpPatientPicker({
   onOpenChange,
   recentAdmissions = [],
   onSelectPatient,
+  prefillEndpointPrefix = '/ipd/api/admissions',
+  defaultTab = 'today',
+  title = 'ค้นหาและดึงข้อมูลผู้ป่วยจาก HOSxP (IPD Auto-fill)',
+  subtitle = 'เลือกนำเข้าข้อมูลผู้ป่วยที่มา รพ. วันนี้ หรือเลือก Visit ย้อนหลังเพื่อนำข้อมูลมาใส่ในฟอร์ม',
 }: HosxpPatientPickerProps) {
   const getTodayString = () => {
     const d = new Date();
@@ -88,7 +99,7 @@ export default function HosxpPatientPicker({
   };
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterTab, setFilterTab] = useState<'today' | 'ipd' | 'all'>('today');
+  const [filterTab, setFilterTab] = useState<'today' | 'ipd' | 'discharged' | 'all'>(defaultTab);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString);
   const [loading, setLoading] = useState(false);
   const [fetchingDetails, setFetchingDetails] = useState<string | null>(null);
@@ -114,7 +125,7 @@ export default function HosxpPatientPicker({
     }
   }, [filterTab, selectedDate, open]);
 
-  const executeSearch = async (term: string, filter: 'today' | 'ipd' | 'all', dateVal?: string) => {
+  const executeSearch = async (term: string, filter: 'today' | 'ipd' | 'discharged' | 'all', dateVal?: string) => {
     setLoading(true);
     setHasSearched(true);
     try {
@@ -146,7 +157,7 @@ export default function HosxpPatientPicker({
 
     setFetchingDetails(identifier);
     try {
-      const res = await axios.get(`/ipd/api/admissions/${encodeURIComponent(identifier)}/prefill`);
+      const res = await axios.get(`${prefillEndpointPrefix}/${encodeURIComponent(identifier)}/prefill`);
       if (res.data.success && res.data.data) {
         onSelectPatient(res.data.data);
         onOpenChange(false);
@@ -201,10 +212,10 @@ export default function HosxpPatientPicker({
             </div>
             <div>
               <DialogTitle className="text-base font-bold text-slate-900">
-                ค้นหาและดึงข้อมูลผู้ป่วยจาก HOSxP (IPD Auto-fill)
+                {title}
               </DialogTitle>
               <p className="text-xs text-slate-500">
-                เลือกนำเข้าข้อมูลผู้ป่วยที่มา รพ. วันนี้ หรือเลือก Visit ย้อนหลังเพื่อนำสัญญาณชีพและผลการตรวจมาใส่ในฟอร์ม
+                {subtitle}
               </p>
             </div>
           </div>
@@ -236,6 +247,19 @@ export default function HosxpPatientPicker({
           >
             <Bed className="w-3.5 h-3.5 text-emerald-600" />
             ผู้ป่วยในกำลัง Admit (IPD มี AN)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('discharged')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-t-lg transition-all border-b-2 flex items-center gap-1.5 ${
+              filterTab === 'discharged'
+                ? 'border-teal-600 text-teal-700 bg-teal-50/60'
+                : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
+            ผู้ป่วยจำหน่ายแล้ว (D/C)
           </button>
 
           <button
@@ -314,6 +338,8 @@ export default function HosxpPatientPicker({
                   ? 'พิมพ์ HN, ชื่อ-สกุล หรือ VN... (เว้นว่างไว้เพื่อดูผู้ป่วยทั้งหมดตามวันที่เลือก)'
                   : filterTab === 'ipd'
                   ? 'พิมพ์ AN, HN หรือ ชื่อ-สกุล... (เว้นว่างไว้เพื่อดูผู้ป่วยในที่กำลัง Admit ทั้งหมด)'
+                  : filterTab === 'discharged'
+                  ? 'พิมพ์ AN, HN หรือ ชื่อ-สกุล... (เว้นว่างไว้เพื่อดูผู้ป่วยที่จำหน่ายล่าสุด)'
                   : 'พิมพ์ HN, ชื่อ-สกุล, AN หรือ VN เพื่อค้นหาประวัติ...'
               }
               value={searchTerm}
@@ -405,6 +431,12 @@ export default function HosxpPatientPicker({
                           <span className="flex items-center">
                             <Calendar className="w-3.5 h-3.5 mr-1 text-emerald-500" />
                             Admit: <span className="ml-1 text-emerald-800 font-medium">{pt.admit_date} {pt.admit_time ? `${pt.admit_time} น.` : ''}</span>
+                          </span>
+                        )}
+                        {pt.dc_date && (
+                          <span className="flex items-center">
+                            <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-teal-600" />
+                            D/C: <span className="ml-1 text-teal-800 font-medium">{pt.dc_date} {pt.dc_time ? `${pt.dc_time} น.` : ''}</span>
                           </span>
                         )}
                       </div>

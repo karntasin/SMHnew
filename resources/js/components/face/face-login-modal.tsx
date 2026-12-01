@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { detectPersistentPlatform, isPersistentAuthDevice } from '@/lib/device-detection';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -286,6 +287,8 @@ export default function FaceLoginModal({
                     client_data_json: assertion.client_data_json,
                     authenticator_data: assertion.authenticator_data,
                     signature: assertion.signature,
+                    remember: isPersistentAuthDevice(),
+                    mobile_platform: detectPersistentPlatform(),
                 }),
             });
 
@@ -542,6 +545,8 @@ export default function FaceLoginModal({
                     vector: detailed.descriptor,
                     liveness_passed: true,
                     image: snapshot,
+                    remember: isPersistentAuthDevice(),
+                    mobile_platform: detectPersistentPlatform(),
                 }),
             });
 

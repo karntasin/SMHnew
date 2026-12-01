@@ -8,11 +8,11 @@ use Illuminate\Http\Request;
 class TrustProxies extends Middleware
 {
     /**
-     * The trusted proxies for this application.
+     * The trusted proxies for this application (Loopback + Private LAN CIDRs).
      *
      * @var array<int, string>|string|null
      */
-    protected $proxies = '*';
+    protected $proxies = ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
 
     /**
      * The headers that should be used to detect proxies.

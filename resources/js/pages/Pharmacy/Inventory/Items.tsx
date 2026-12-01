@@ -170,7 +170,7 @@ export default function Items({
                                                         {unit.barcodes.map((barcode) => (
                                                             <span key={barcode.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 font-mono text-xs text-emerald-800">
                                                                 <Barcode className="h-3 w-3" />{barcode.barcode}
-                                                                <button type="button" title="ลบบาร์โค้ด" onClick={() => router.delete(wh('barcodes.destroy', { barcode: barcode.id }))}><Trash2 className="h-3 w-3" /></button>
+                                                                <button type="button" title="ลบบาร์โค้ด" onClick={() => router.delete(wh('items.barcodes.destroy', { barcode: barcode.id }))}><Trash2 className="h-3 w-3" /></button>
                                                             </span>
                                                         ))}
                                                     </div>
@@ -178,7 +178,7 @@ export default function Items({
                                                         <summary className="cursor-pointer text-xs font-medium text-slate-600">แก้ไขหน่วยและอัตราบรรจุ</summary>
                                                         <form onSubmit={(event) => {
                                                             event.preventDefault();
-                                                            router.patch(wh('units.update', { unit: unit.id }), formData(event.currentTarget));
+                                                            router.patch(wh('items.units.update', { unit: unit.id }), formData(event.currentTarget));
                                                         }} className="mt-2 grid gap-2 md:grid-cols-4">
                                                             <Input name="name" defaultValue={unit.name} required />
                                                             <select name="packaging_type_id" defaultValue={unit.packaging_type?.id || ''} className="h-10 rounded-md border px-2 text-sm">
@@ -200,7 +200,23 @@ export default function Items({
                                                             <label className="text-xs"><input type="checkbox" name="is_default_receive" value="1" defaultChecked={unit.is_default_receive} /> รับเข้าเริ่มต้น</label>
                                                             <label className="text-xs"><input type="checkbox" name="is_default_transfer" value="1" defaultChecked={unit.is_default_transfer} /> เบิกเริ่มต้น</label>
                                                             <label className="text-xs"><input type="checkbox" name="is_default_dispense" value="1" defaultChecked={unit.is_default_dispense} /> จ่ายเริ่มต้น</label>
-                                                            <Button size="sm" variant="secondary">บันทึกการแก้ไข</Button>
+                                                            <div className="flex items-center gap-2 md:col-span-4">
+                                                                <Button size="sm" variant="secondary">บันทึกการแก้ไข</Button>
+                                                                {item.units.length > 1 && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="destructive"
+                                                                        onClick={() => {
+                                                                            if (confirm(`ยืนยันการลบหรือปิดการใช้งานหน่วย "${unit.name}" ใช่หรือไม่?`)) {
+                                                                                router.delete(wh('items.units.destroy', { unit: unit.id }));
+                                                                            }
+                                                                        }}
+                                                                    >
+                                                                        <Trash2 className="mr-1 h-3.5 w-3.5" /> ลบ/ปิดการใช้งานหน่วยนี้
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         </form>
                                                     </details>
                                                 </div>

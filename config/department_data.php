@@ -2,6 +2,7 @@
 
 return [
     'hospital_name' => env('HOSPITAL_NAME', 'โรงพยาบาลค่ายสุรสิงหนาท'),
+    'hospital_logo_path' => env('HOSPITAL_LOGO_PATH', 'images/official/hospital-logo.jpg'),
 
     /*
     |--------------------------------------------------------------------------
@@ -166,8 +167,10 @@ return [
 
     'sections_xray' => [
         'summary' => 'สรุปภาพรวมรังสี',
-        'trend' => 'แนวโน้มส่งตรวจรายวัน',
-        'items' => 'รายการตรวจยอดนิยม',
+        'service_fees' => 'รายละเอียดค่าบริการตามค่าใช้จ่าย',
+        'rights' => 'ค่าบริการแยกตามสิทธิการรักษา',
+        'trend' => 'แนวโน้มปริมาณตรวจและมูลค่ารายวัน',
+        'items' => 'รายการตรวจ X-ray ยอดนิยม',
         'groups' => 'กลุ่ม/ชนิดการตรวจ',
         'departments' => 'หน่วยงานที่ส่งตรวจ',
         'hourly' => 'ช่วงเวลาขอตรวจ',
@@ -262,7 +265,7 @@ return [
 
     'zones_xray' => [
         'qi' => ['summary'],
-        'ops' => ['trend', 'items', 'groups', 'departments', 'hourly'],
+        'ops' => ['service_fees', 'rights', 'trend', 'items', 'groups', 'departments', 'hourly'],
     ],
 
     'zones_checkup' => [
